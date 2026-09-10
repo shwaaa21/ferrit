@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+@theme {
+  /* Ferrit feature palette — Tailwind theme tokens (HSL)
+     Derived from the brand gradient:
+     orange hsl(34 100% 72%) → hsl(29 99% 64%) → hsl(25 100% 57%) → hsl(19 100% 50%)
+     → pink hsl(342 100% 67%) → hsl(314 84% 75%) → purple hsl(248 100% 86%) */
+  --color-ferrit-accent: hsl(19 100% 50%);
+  --color-ferrit-accent-foreground: hsl(0 0% 100%);
+  --color-ferrit-peach: hsl(34 100% 72%);
+  --color-ferrit-coral: hsl(29 99% 64%);
+  --color-ferrit-orange: hsl(25 100% 57%);
+  --color-ferrit-flame: hsl(19 100% 50%);
+  --color-ferrit-pink: hsl(342 100% 67%);
+  --color-ferrit-magenta: hsl(314 84% 75%);
+  --color-ferrit-purple: hsl(248 100% 86%);
+  --color-ferrit-success: hsl(160 84% 39%);
+  --color-ferrit-danger: hsl(0 84% 60%);
+  --color-ferrit-warning: hsl(38 92% 50%);
+  --color-ferrit-muted: hsl(240 5% 65%);
+  --color-status-up: hsl(160 84% 39%);
+  --color-status-down: hsl(0 84% 60%);
+  --color-status-paused: hsl(240 5% 65%);
+  --color-status-pending: hsl(38 92% 50%);
+
+  --font-sans: "Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-ferrit: 12px;
+  --spacing-ferrit: 4px;
+}
+
+/* Ferrit design tokens — CSS variables for non-Tailwind usage (HSL) */
+:root {
+  /* Color system — light */
+  --ferrit-bg: hsl(0 0% 98%);
+  --ferrit-bg-subtle: hsl(240 5% 96%);
+  --ferrit-fg: hsl(240 6% 10%);
+  --ferrit-fg-muted: hsl(240 4% 46%);
+  --ferrit-border: hsl(240 6% 90%);
+  --ferrit-accent: hsl(19 100% 50%);
+  --ferrit-accent-foreground: hsl(0 0% 100%);
+
+  /* Feature palette — brand gradient stops (HSL) */
+  --ferrit-peach: hsl(34 100% 72%);
+  --ferrit-coral: hsl(29 99% 64%);
+  --ferrit-orange: hsl(25 100% 57%);
+  --ferrit-flame: hsl(19 100% 50%);
+  --ferrit-pink: hsl(342 100% 67%);
+  --ferrit-magenta: hsl(314 84% 75%);
+  --ferrit-purple: hsl(248 100% 86%);
+
+  --ferrit-success: hsl(160 84% 39%);
+  --ferrit-danger: hsl(0 84% 60%);
+  --ferrit-warning: hsl(38 92% 50%);
+  --ferrit-muted: hsl(240 5% 65%);
+
+  /* Semantic status */
+  --status-up: hsl(160 84% 39%);
+  --status-down: hsl(0 84% 60%);
+  --status-paused: hsl(240 5% 65%);
+  --status-pending: hsl(38 92% 50%);
+
+  /* Typography */
+  --ferrit-font-sans: "Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --ferrit-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --ferrit-font-size-xs: 12px;
+  --ferrit-font-size-sm: 14px;
+  --ferrit-font-size-base: 16px;
+  --ferrit-font-size-lg: 20px;
+  --ferrit-font-size-xl: 24px;
+  --ferrit-font-size-2xl: 32px;
+
+  /* Spacing — 4pt base */
+  --ferrit-spacing: 4px;
+  --ferrit-spacing-1: 4px;
+  --ferrit-spacing-2: 8px;
+  --ferrit-spacing-3: 12px;
+  --ferrit-spacing-4: 16px;
+  --ferrit-spacing-6: 24px;
+  --ferrit-spacing-8: 32px;
+  --ferrit-spacing-12: 48px;
+
+  /* Layout */
+  --ferrit-max-width: 1200px;
+  --ferrit-radius: 12px;
+  --ferrit-radius-sm: 8px;
+  --ferrit-border-color: hsl(240 6% 90%);
+
+  /* Shadows */
+  --ferrit-shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.05);
+  --ferrit-shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.1), 0 2px 4px -2px hsl(0 0% 0% / 0.1);
+
+  color-scheme: light;
+}
+
+/* Dark mode — class strategy (manual toggle) + prefers-color-scheme fallback */
+.dark {
+  --ferrit-bg: hsl(240 10% 4%);
+  --ferrit-bg-subtle: hsl(240 6% 10%);
+  --ferrit-fg: hsl(0 0% 98%);
+  --ferrit-fg-muted: hsl(240 5% 65%);
+  --ferrit-border: hsl(240 4% 16%);
+  --ferrit-accent: hsl(25 100% 62%);
+  --ferrit-border-color: hsl(240 4% 16%);
+  --ferrit-shadow-sm: 0 1px 2px 0 hsl(0 0% 0% / 0.3);
+  --ferrit-shadow-md: 0 4px 6px -1px hsl(0 0% 0% / 0.3), 0 2px 4px -2px hsl(0 0% 0% / 0.2);
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --ferrit-bg: hsl(240 10% 4%);
+    --ferrit-bg-subtle: hsl(240 6% 10%);
+    --ferrit-fg: hsl(0 0% 98%);
+    --ferrit-fg-muted: hsl(240 5% 65%);
+    --ferrit-border: hsl(240 4% 16%);
+    --ferrit-accent: hsl(25 100% 62%);
+    --ferrit-border-color: hsl(240 4% 16%);
+
+    color-scheme: dark;
+  }
+}
+
+/* Base resets using tokens */
+* {
+  border-color: var(--ferrit-border-color);
+}
+
+body {
+  background: var(--ferrit-bg);
+  color: var(--ferrit-fg);
+  font-family: var(--ferrit-font-sans);
+}

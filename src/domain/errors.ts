@@ -1,0 +1,46 @@
+import { Schema } from "effect"
+
+export class ValidationError extends Schema.TaggedError<ValidationError>()("ValidationError", {
+  field: Schema.optional(Schema.String),
+  message: Schema.String,
+  issues: Schema.optional(Schema.Array(Schema.Unknown)),
+}) {}
+
+export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
+  message: Schema.String,
+}) {}
+
+export class NotAuthenticated extends Schema.TaggedError<NotAuthenticated>()("NotAuthenticated", {
+  message: Schema.String,
+}) {}
+
+export class NotAuthorized extends Schema.TaggedError<NotAuthorized>()("NotAuthorized", {
+  resource: Schema.String,
+  resourceId: Schema.String,
+}) {}
+
+export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
+  resource: Schema.String,
+  id: Schema.String,
+}) {}
+
+export class RepositoryError extends Schema.TaggedError<RepositoryError>()("RepositoryError", {
+  cause: Schema.Unknown,
+  operation: Schema.String,
+}) {}
+
+export class QuotaExceeded extends Schema.TaggedError<QuotaExceeded>()("QuotaExceeded", {
+  limit: Schema.Int,
+  current: Schema.Int,
+}) {}
+
+export class CheckError extends Schema.TaggedError<CheckError>()("CheckError", {
+  kind: Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch"]),
+  message: Schema.String,
+}) {}
+
+export class EmailError extends Schema.TaggedError<EmailError>()("EmailError", {
+  kind: Schema.Literals(["ProviderError", "RateLimited"]),
+  message: Schema.String,
+  retryable: Schema.Boolean,
+}) {}

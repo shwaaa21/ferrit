@@ -1,0 +1,116 @@
+# Ferrit — Architecture Decision Records
+
+> Format: per ADR — Decision / Reason / Alternatives considered / Consequences.
+> Status: Proposed.
+
+## ADR-001 — Repository layout: `domain / application / adapters / infrastructure / ui`
+
+- **Decision**: Use five top-level folders under `src/` with strict import boundaries (see `AGENTS.md`). Domain owns schemas/rules; application owns ports/use-cases; adapters implement ports; infrastructure owns Alchemy only; UI is presentational.
+- **Reason**: Keeps domain testable without I/O, allows swapping persistence/email/provider without touching business logic, and makes TDD Layers obvious. Matches existing `AGENTS.md` already in repo.
+- **Alternatives**: Flat `src/features/` (vertical slices), or `clean architecture` with `core/` + `infra/`. Flat would mix concerns and leak DB types earlier; classic clean adds extra indirection (`entities/use-cases/interface-adapters`) without Effect benefit.
+- **Consequences**: Import restrictions must be enforced (oxlint `no-restricted-imports` in M0). Slightly more files for small features, but pays off at M3–M4 when checker/email are swapped for fakes.
+
+## ADR-002 — Effect as application framework (not just Promise wrapper)
+
+- **Decision**: All non-trivial app logic in `Effect` with `Context.Tag`/`Layer`, `Schema.TaggedError`, `Config`, `Schedule`/`Retry`, `Scope`. Prefer small services and `Effect.fn`/`Effect.gen` per `repos/effect/LLMS.md`.
+- **Reason**: Typed errors and DI make authZ, validation, retry, and deterministic testing first-class. Better than manual `try/catch` + globals.
+- **Alternatives**: Plain async/await + `zod` + `pino`. Less ceremony, but error types would be stringly, retry/timeout ad-hoc, test fakes harder.
+- **Consequences**: Team must learn Effect idioms; rc.112 pin means occasional API churn (mitigated via `repos/effect` as source of truth). Lint rule: no `any`, no unchecked `as`.
+
+## ADR-003 — Authentication: BetterAuth
+
+- **Decision**: Use BetterAuth for email+password, sessions, cookies, and password reset. Integrate via an `AuthService` adapter that exposes `CurrentUser`.
+- **Reason**: Better than building session/crypto ourselves; supports Postgres, works with Effect adapters; required by prompt. Auth.js is provider-heavy but less focused on our email+password MVP.
+- **Alternatives**: Auth.js/NextAuth, Lucia, Clerk. Clerk would add provider lock-in and billing. Auth.js Fro would need Next.js.
+- **Consequences**: BetterAuth schema owns `users`/`sessions` tables — our `monitors.user_id` FK must match its id type. Need adapter that maps BetterAuth session → `CurrentUser` Effect service. OAuth deferred but BetterAuth supports adding providers later.
+
+## ADR-004 — Persistence: Postgres on AWS RDS (preferred) with local Docker; Cloudflare fallback noted
+
+- **Decision**: Primary store **AWS RDS Postgres 16** via `effect/sql-pg` or Drizzle (chosen at M0.2 spike). Local dev uses Docker `postgres:16`. On AWS, no Hyperdrive needed. Cloudflare fallback (Neon + Hyperdrive or D1) documented but not primary.
+- **Reason**: Confirmed 2026-09-09: AWS preferred (PA-9). BetterAuth has first-class Postgres adapter; RDS gives managed backups/retention for 30-day `check_results`. `effect/sql` with `Config.redacted("DATABASE_URL")` is idiomatic. Keep SQL Postgres subset for portability.
+- **Alternatives**: D1/SQLite everywhere (simpler on Cloudflare but weaker BetterAuth support). DynamoDB (poor joins). Prisma (heavier).
+- **Consequences**: Spike at M0.2 to choose Drizzle vs `effect/sql`. Repository port hides choice; add `HEADERS_ENCRYPTION_KEY` for `headers_json` encryption. Migration tool must handle RDS + local Postgres.
+
+## ADR-005 — Frontend data fetching: TanStack Query + typed fetch client
+
+- **Decision**: Use `@tanstack/react-query` from M0 with a typed `fetch` client (`src/ui/api/client.ts`). Hooks (`useMonitorList`, `useMonitor(id)`) wrap `useQuery`/`useMutation`; cache keys by `["monitors", id]`; invalidation on mutations.
+- **Reason**: Approved by product owner (2026-09-09). Gives caching, dedup, background refetch, and mutation invalidation out of the box; avoids re-implementing loading/error/skeleton logic per hook. Justified as major dependency with clear UI-state benefit.
+- **Alternatives**: Plain `fetch` only (rejected — would reimplement same caching), SWR, tRPC (tighter coupling to backend).
+- **Consequences**: Add `@tanstack/react-query` + `eslint` rule to forbid direct `fetch` in components — must go via api client. QueryClient provided at `src/ui/queryClient.ts` with defaults (`staleTime: 30s`, `retry: 1`). Test with `QueryClientProvider` wrapper in `test/test-layers`.
+
+## ADR-006 — HTTP framework: Effect HttpApi (preferred), fallback Hono
+
+- **Decision**: Use `effect` HttpApi/HttpApiBuilder if stable in rc.112 for typed endpoints + error mapping; otherwise thin Hono server that calls Effect services.
+- **Reason**: HttpApi gives typed `HttpApiEndpoint` and integrates with Effect errors/Layers naturally. Hono is proven on Workers but would require manual mapping.
+- **Alternatives**: Hono only, Elysia, Express.
+- **Consequences**: Spike at M0.2 to verify rc.112 HttpApi exports. If unstable, choose Hono and keep port interface identical so future swap is trivial.
+
+## ADR-007 — Alchemy for IaC, provider-agnostic by port/adapter — AWS preferred
+
+- **Decision**: All infra in `src/infrastructure/alchemy/` using Alchemy constructs; **primary stacks target AWS** (`S3+CloudFront`, `Lambda/ECS`, `RDS`, `EventBridge Scheduler`, `Secrets Manager`, `CloudWatch`, SES). Cloudflare alt stacks kept as second reference. App code never imports Alchemy or provider SDK.
+- **Reason**: Confirmed 2026-09-09: AWS preferred (PA-9). Prompt requires Alchemy; ports/adapters keep business logic cloud-agnostic. Genuinely agnostic: domain, application, checking, email interface, UI. Provider-specific: cron trigger (EventBridge vs `triggers.crons`), static (S3+CF vs Pages), secrets (Secrets Manager vs Wrangler), observability, SES vs Resend.
+- **Alternatives**: Terraform/CDK per provider (more lock-in), manual setup (not reproducible).
+- **Consequences**: Team must learn Alchemy AWS constructs; no prod infra until spec approval. Lock-in analysis in `docs/architecture.md:10.9` now lists AWS as primary.
+
+## ADR-008 — Design system: Tailwind + shadcn/ui as primitives, not theme
+
+- **Decision**: Tailwind v4 with custom tokens (`--ferrit-*`) + shadcn components restyled to Ferrit's visual language. Define tokens, typography, color, spacing, dark-mode, a11y in `architecture.md:9.2`.
+- **Reason**: shadcn gives accessible primitives without locking into a look; Tailwind tokens make theming trivial and keep UI focused on presentation.
+- **Alternatives**: Unmodified shadcn theme (off-brand), Chakra/MUI (heavy, opinionated).
+- **Consequences**: Need to vendor shadcn components and override `className`; dark mode via `class` strategy. No business logic in components.
+
+## ADR-009 — Error handling: `Schema.TaggedError` + transport mapping
+
+- **Decision**: Every failure is a `Schema.TaggedError` subclass with `_tag`; never throw strings. Adapters map typed errors to HTTP codes; unknown → 500 with logging.
+- **Reason**: Exhaustive matching, testable (`Effect.catchTag`), and keeps domain independent of HTTP. Avoids “generic string” anti-pattern from prompt.
+- **Alternatives**: `Data.TaggedError`, plain `Error`, `neverthrow` Results.
+- **Consequences**: All use-cases declare error union in `Effect` signature; route error-to-status map must stay in sync (covered by integration tests).
+
+## ADR-010 — Background checks: 1-minute cron that selects due monitors
+
+- **Decision**: Single ticker (Effect `Schedule`/`Cron` or Alchemy `triggers.crons`) that queries `nextCheckAt <= now` and checks concurrently (limit 10 via `Effect.forEach`/`Semaphore`).
+- **Reason**: Simpler than per-monitor scheduler; scales to 10k monitors via index; retry policy is explicit (`Schedule.exponential` + jitter).
+- **Alternatives**: Per-monitor queue messages (needs real queue like BullMQ/Cloudflare Queues), or external uptime checker SAAS.
+- **Consequences**: Need index on `next_check_at`; time source via `Clock` for deterministic tests. Horizontal sharding deferred — ticker would need leader election or shard key later.
+
+## ADR-011 — Alert semantics: 2 consecutive failures + 30-min cooldown
+
+- **Decision**: Evaluate alert after each check; notify on 2 consecutive failures; recovery on first success after failure; dedup while down (max one down email per 30 min).
+- **Reason**: Prevents flap spam (single blip shouldn't alert) while still fast (<10 min at 5-min interval). User configurable later.
+- **Alternatives**: Alert on first failure (noisy), N=3 with 5-min interval (slower to notify).
+- **Consequences**: Requires last-2 check history; `AlertService.evaluate` is pure and testable. Configurable via `ALERT_COOLDOWN_MS` env.
+
+## ADR-012 — Testing: TDD red-green-refactor with test Layers
+
+- **Decision**: Strict incremental TDD per prompt: spec behavior → write failing test → minimal impl → refactor. Unit tests beside code, integration under `test/integration`, e2e under `test/e2e`, reusable fake Layers in `test/test-layers`.
+- **Reason**: Typed errors and port Layers make deterministic tests cheap; integration tests catch adapter boundaries without mocking too much.
+- **Alternatives**: Test-after, or heavy e2e only.
+- **Consequences**: Every feature PR must include `*.test.ts` *before* impl (review gate). CI fails if coverage of new use-case is <100% for typed errors.
+
+## ADR-013 — Config via `effect/Config` and `ConfigProvider`, not `process.env`
+
+- **Decision**: All config/secrets via `Config.string`/`Config.redacted`/`ConfigProvider.fromEnv`; injected through Layers. No direct `process.env` reads in `application/` or `domain/`.
+- **Reason**: Type-safe, redacted logging, testable via `ConfigProvider.fromMap`.
+- **Alternatives**: `process.env` + `zod` parsing.
+- **Consequences**: M0 must provide `ConfigLayer` for each service.
+
+## ADR-014 — Lock-in posture (explicit) — AWS primary
+
+- **Decision**: Document which parts are agnostic vs provider-specific (see `architecture.md:10.9`). Primary is **AWS RDS Postgres + SES**; Cloudflare D1/Hyperdrive is alt. Prefer Postgres everywhere for BetterAuth DX.
+- **Reason**: Transparency beats pretending everything is agnostic; PA-9 confirms AWS.
+- **Alternatives**: Full Cloudflare-native (D1, Queues, R2) for max performance but higher CF lock-in.
+- **Consequences**: Migration to Cloudflare is `infrastructure/alchemy` swap only; `EmailService` port hides SES vs Resend; `HttpChecker` with headers is agnostic.
+
+## ADR-015 — Team sharing & ACL (new, 2026-09-09)
+
+- **Decision**: Monitors are **team-scoped** (`monitor.teamId` FK). Add `Team` + `TeamMember(role)` aggregates; introduce `PolicyService` for RBAC. Roles: `owner` (all + delete team/transfer), `admin` (manage monitors/members), `member` (manage monitors/alerts), `viewer` (read-only). Personal team auto-created on signup. Quota 50 monitors per team.
+- **Reason**: User required team sharing with ACL for online-business teams (PA-6 revised). 1:1 ownership would force org rework later.
+- **Alternatives**: Stay 1:1 and add sharing post-MVP (rejected — would need data migration). Invite-by-email-token vs direct add — deferred to M2b spike (UQ-6).
+- **Consequences**: Adds `TeamRepository`/`TeamMemberRepository`/`PolicyService`; all monitor/alert endpoints add team-membership check; new milestone M2b before checker; invite flow needs follow-up (UQ-6).
+
+## ADR-016 — Custom request headers (new, 2026-09-09)
+
+- **Decision**: `Monitor.headers` is `Record<string,string>` (≤10 entries, ≤1KB/value, ≤4KB total), validated via Schema; hop-by-hop headers forbidden; sensitive keys (`authorization`, `cookie`, `x-api-key`) encrypted at rest with `HEADERS_ENCRYPTION_KEY` and never logged. `HttpChecker.check(url, timeoutMs, headers?)` forwards them.
+- **Reason**: User required custom headers (PA-2 revised) for auth-protected uptime checks.
+- **Alternatives**: No headers (rejected), free-form headers without allowlist (unsafe — SSRF/hop-by-hop risk).
+- **Consequences**: Adds `headers_json` column (encrypted), header validation in domain, redaction in logs/traces, new tests for SSRF/secret-leak. Needs follow-up on allowlist exact set and encryption scheme (UQ-5).

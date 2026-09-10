@@ -1,9 +1,54 @@
-## Effect development
+# AGENTS.md — Ferrit (Uptime Monitoring)
 
-When writing or reviewing Effect code:
+This file is the canonical AI-context for agents working in `app/`. Keep it short; details live in `docs/`.
 
-- Read `repos/effect/LLMS.md` first.
-- Use `repos/effect` as the primary source for current Effect APIs and idioms.
-- Prefer patterns found in the Effect source and tests over guesses based on memory.
-- Do not import code from `repos/effect`; use the installed `effect` package instead.
-- Keep application code under `src/` and vendored reference code under `repos/`.
+## Stack (pinned)
+
+- Effect `4.0.0-rc.112` · TypeScript 7.0.2 (tsgo) · React 19.2.8 · Vite 8.2.2 · Tailwind v4 · shadcn/ui · BetterAuth · Alchemy
+- Use installed `effect` package for APIs. Use `repos/effect/` as reference only — do not import from it. Read `repos/effect/LLMS.md` before writing Effect code.
+
+## Architectural boundaries (enforced)
+
+- `domain/` — business concepts & rules only. May import `effect/Schema`/`Data`. **Must not** import Alchemy, Tailwind, shadcn/ui, DB, HTTP framework, or cloud provider.
+- `application/` — use-cases & Effect services (ports). Depends on `domain/` + `effect`. Defines `Context.Tag`/`Layer`, `Schema.TaggedError`s, `Config`, retry/timeout policies. **Must not** import `adapters/`, `infrastructure/`, `ui/`.
+- `adapters/` — implements `application/` ports: HTTP (HttpApi/Hono), persistence (SqlClient/Drizzle), auth (BetterAuth), email, checker (fetch). Maps infra types to domain errors.
+- `infrastructure/` — Alchemy stacks only. Not imported by `domain/`/`application/`/`adapters/`. Cloud-specific code lives here.
+- `ui/` — React + Vite presentation. Calls application only via HTTP `fetch`; never imports `application/` services or DB directly.
+- `test/test-layers/` — reusable test Layers/fixtures (InMemory repos, Fake Email/Checker, Fixed Clock).
+
+Route handlers translate transport input → application commands and typed errors → HTTP responses. No business logic in handlers or React components.
+
+## Effect idioms (required)
+
+- Small services with explicit interfaces; `Context.Service`/`Layer.effect`; `Effect.gen` or `Effect.fn("name")`.
+- Typed errors via `Schema.TaggedError`; exhaustive `catchTag`; never `any` or unchecked `as`.
+- DI through Layers; flat composition (`Layer.provide`/`provideMerge`); no deeply nested layers.
+- `Config` + `ConfigProvider` for env/secrets (`Config.redacted`); never `process.env` in `application/`/`domain/`.
+- Explicit resource lifecycles (`Scope`, `acquireRelease` where needed); `Schedule` for retry/jitter; `Effect.timeout`.
+- Deterministic tests: test Layers, fake clocks/ids, no real network/DB/clock in unit tests.
+
+## TDD & testing
+
+- Strict red-green-refactor. Define behavior (inputs/outputs/effects/errors) → write failing test → minimal impl → refactor. Show the test and explain behavior before implementing production code unless explicitly told to proceed autonomously.
+- Tests focus on behavior, not internals.
+- Layout: `src/**/*.test.ts` (unit beside code), `test/integration/` (adapter/DB), `test/e2e/` (critical journeys), `test/test-layers/` (fixtures).
+- Every feature needs happy path + validation failures + typed domain/app errors + authorization cases + regression tests.
+- Keep domain tests independent of infra; integration tests own adapter boundaries; e2e only for critical user journeys.
+
+## Docs
+
+- `docs/spec.md` — product spec (20 sections, PA-*/UQ-*, updated 2026-09-09: team sharing + custom headers + AWS). See `docs/spec.md:2` for decision log.
+- `docs/architecture.md` — repo structure, domain model (Team/TeamMember/Monitor.headers), services (PolicyService, TeamService), error/persistence/API/UI, infra/local-dev (AWS), security/observability/deployment.
+- `docs/decisions.md` — ADRs including ADR-005 TanStack yes, ADR-015 Team ACL, ADR-016 Headers.
+- `docs/roadmap.md` — milestones M0→M6 with M2b Team ACL inserted, headers and AWS reflected.
+
+## Current project phase
+
+- Spec updated per owner decisions 2026-09-09 (redirects ≤1, 2-failures, headers, teams, AWS). **Do not scaffold app code or create prod infra until spec is re-approved.**
+- Open follow-ups: UQ-3 (quotas), UQ-4 (branding), UQ-5 (headers allowlist/encryption), UQ-6 (invite flow) — see `docs/spec.md:2`.
+- After re-approval, implement milestone-by-milestone (M0 → M6) in order, updating this file if conventions change.
+
+## References
+
+- Effect: `repos/effect/LLMS.md` and `repos/effect/ai-docs/src/01_effect/**`
+- Installed package versions are authoritative for APIs — do not invent them from memory.

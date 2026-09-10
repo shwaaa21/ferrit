@@ -11,19 +11,27 @@
     "prepare": "effect-tsgo patch --typescript --oxlint"
   },
   "dependencies": {
+    "@tailwindcss/vite": "4.1.8",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "effect": "4.0.0-rc.112",
+    "lucide-react": "^1.43.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "tailwind-merge": "^3.6.0",
+    "tailwindcss": "4.1.8"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
+    "@vitest/coverage-v8": "^5.0.0",
     "oxlint": "1.82.0",
     "typescript": "7.0.2",
     "vite": "^8.2.2",
     "oxlint-tsgolint": "7.0.2001",
-    "@effect/tsgo": "0.44.0"
+    "@effect/tsgo": "0.44.0",
+    "vitest": "^3.2.7"
   }
 }
