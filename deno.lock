@@ -3,6 +3,7 @@
   "specifiers": {
     "npm:@effect/tsgo@0.44.0": "0.44.0",
     "npm:@tailwindcss/vite@4.1.8": "4.1.8_vite@8.2.2__@types+node@24.13.3",
+    "npm:@tanstack/react-query@^5.102.8": "5.102.8_react@19.2.8",
     "npm:@types/node@^24.13.3": "24.13.3",
     "npm:@types/pg@^8.15.0": "8.23.1",
     "npm:@types/react-dom@^19.2.4": "19.2.7_@types+react@19.2.18",
@@ -1079,6 +1080,16 @@
         "@tailwindcss/oxide",
         "tailwindcss",
         "vite@8.2.2_@types+node@24.13.3"
+      ]
+    },
+    "@tanstack/query-core@5.102.8": {
+      "integrity": "sha512-ZNjkJ33CqvPNec/6lZBnHqLc3EVGPZ9ySLhYahU9TcuRFdmwXewuj0c4hwSWcGHqEUwcSrKeZ+oGcvPBqXcQcg=="
+    },
+    "@tanstack/react-query@5.102.8_react@19.2.8": {
+      "integrity": "sha512-TYBea4OuXWD7MhaSHq069TWbFe7rcwWN6kzT7JF0OKi1K6c1gTv2IzD6A6ExJsCMozdkqBWeuIUZmu4KQg0O5A==",
+      "dependencies": [
+        "@tanstack/query-core",
+        "react"
       ]
     },
     "@types/chai@5.2.3": {
@@ -2254,6 +2265,7 @@
       "dependencies": [
         "npm:@effect/tsgo@0.44.0",
         "npm:@tailwindcss/vite@4.1.8",
+        "npm:@tanstack/react-query@^5.102.8",
         "npm:@types/node@^24.13.3",
         "npm:@types/pg@^8.15.0",
         "npm:@types/react-dom@^19.2.4",

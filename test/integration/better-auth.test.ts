@@ -155,3 +155,88 @@ describe("BetterAuth cookie sessions", () => {
     expect([403, 404]).toContain(cross.status)
   })
 })
+
+describe("Monitor check routes", () => {
+  const createMonitor = async (headers: Record<string, string>, teamId: string, url: string): Promise<string> => {
+    const res = await fetch(`${server.baseUrl}/api/teams/${teamId}/monitors`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Checked", url, intervalMinutes: 5 }),
+    })
+    expect(res.status).toBe(201)
+    return ((await res.json()) as { id: string }).id
+  }
+
+  it("returns an empty check history for a fresh monitor", async () => {
+    const signup = await signUp("ba-checks")
+    const headers = authHeaders(requireSession(signup))
+    const teams = (await (await fetch(`${server.baseUrl}/api/teams`, { headers })).json()) as Array<{ id: string }>
+    const monitorId = await createMonitor(headers, (teams[0] as { id: string }).id, "https://fresh.example.com")
+
+    const res = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/checks`, { headers })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual([])
+  })
+
+  it("checks a monitor on demand and persists the result newest-first", async () => {
+    const signup = await signUp("ba-checknow")
+    const headers = authHeaders(requireSession(signup))
+    const teams = (await (await fetch(`${server.baseUrl}/api/teams`, { headers })).json()) as Array<{ id: string }>
+    const monitorId = await createMonitor(headers, (teams[0] as { id: string }).id, "https://example.com")
+
+    const first = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/check`, { method: "POST", headers })
+    expect(first.status).toBe(200)
+    const firstBody = (await first.json()) as { monitorId: string; checkedAt: string; success: boolean }
+    expect(firstBody.monitorId).toBe(monitorId)
+    expect(typeof firstBody.checkedAt).toBe("string")
+
+    const second = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/check`, { method: "POST", headers })
+    expect(second.status).toBe(200)
+
+    const history = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/checks`, { headers })
+    expect(history.status).toBe(200)
+    const items = (await history.json()) as Array<{ id: string; checkedAt: string }>
+    expect(items).toHaveLength(2)
+    expect(new Date(items[0]?.checkedAt as string).getTime()).toBeGreaterThanOrEqual(
+      new Date(items[1]?.checkedAt as string).getTime(),
+    )
+
+    const limited = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/checks?limit=1`, { headers })
+    expect(limited.status).toBe(200)
+    expect((await limited.json()) as Array<unknown>).toHaveLength(1)
+  })
+
+  it("rejects on-demand checks against SSRF-blocked hosts with 400", async () => {
+    const signup = await signUp("ba-checkssrf")
+    const headers = authHeaders(requireSession(signup))
+    const teams = (await (await fetch(`${server.baseUrl}/api/teams`, { headers })).json()) as Array<{ id: string }>
+    const monitorId = await createMonitor(headers, (teams[0] as { id: string }).id, "http://localhost:9")
+
+    const res = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/check`, { method: "POST", headers })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { tag: string }).tag).toBe("ValidationError")
+  })
+
+  it("guards check routes with 401 and hides other teams' history", async () => {
+    const a = await signUp("ba-checka")
+    const b = await signUp("ba-checkb")
+    const headersA = authHeaders(requireSession(a))
+    const teamsA = (await (await fetch(`${server.baseUrl}/api/teams`, { headers: headersA })).json()) as Array<
+      { id: string }
+    >
+    const monitorId = await createMonitor(headersA, (teamsA[0] as { id: string }).id, "https://guarded.example.com")
+
+    const anon = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/checks`)
+    expect(anon.status).toBe(401)
+    const anonCheck = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/check`, { method: "POST" })
+    expect(anonCheck.status).toBe(401)
+
+    const cross = await fetch(`${server.baseUrl}/api/monitors/${monitorId}/checks`, {
+      headers: authHeaders(requireSession(b)),
+    })
+    expect([403, 404]).toContain(cross.status)
+
+    const missing = await fetch(`${server.baseUrl}/api/monitors/does-not-exist/checks`, { headers: headersA })
+    expect(missing.status).toBe(404)
+  })
+})

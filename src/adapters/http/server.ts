@@ -1,23 +1,30 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { Team } from "../../domain/Team.ts"
+import { CheckResult } from "../../domain/CheckResult.ts"
 import { toSafeJSON } from "../../domain/Monitor.ts"
 import { NotAuthenticated } from "../../domain/errors.ts"
 import { TeamService, TeamServiceLive } from "../../application/TeamService.ts"
 import { MonitorService } from "../../application/MonitorService.ts"
 import { PolicyService } from "../../application/PolicyService.ts"
+import { CheckerService } from "../../application/CheckerService.ts"
+import { CheckRepository } from "../../application/CheckRepository.ts"
+import { HttpChecker } from "../../application/HttpChecker.ts"
 import { Clock } from "../../application/Clock.ts"
 import { IdGenerator } from "../../application/IdGenerator.ts"
 import { Db } from "../persistence/drizzle/Db.ts"
 import { DrizzleTeamRepositoryLayer } from "../persistence/drizzle/DrizzleTeamRepository.ts"
 import { DrizzleTeamMemberRepositoryLayer } from "../persistence/drizzle/DrizzleTeamMemberRepository.ts"
 import { DrizzleMonitorRepositoryLayer } from "../persistence/drizzle/DrizzleMonitorRepository.ts"
+import { DrizzleCheckRepositoryLayer } from "../persistence/drizzle/DrizzleCheckRepository.ts"
 import { createAuth, type FerritAuth } from "../auth/betterAuth.ts"
 import { toHttpError } from "./errorMap.ts"
 
 export interface TestServer {
   readonly baseUrl: string
   readonly close: () => Promise<void>
+  /** Runs one scheduler tick (due monitors). Used by dev ticker wiring. */
+  readonly tick: () => Promise<{ checked: number }>
 }
 
 const requireEnv = (name: string): string => {
@@ -35,14 +42,15 @@ const ReposLive = Layer.mergeAll(
   DrizzleTeamRepositoryLayer,
   DrizzleTeamMemberRepositoryLayer,
   DrizzleMonitorRepositoryLayer,
+  DrizzleCheckRepositoryLayer,
 )
 
 const ServicesLive = (databaseUrl: string) => {
   const infra = InfraLive(databaseUrl)
   const repos = ReposLive.pipe(Layer.provideMerge(infra))
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid)
+  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive)
   const withPolicy = PolicyService.layer.pipe(Layer.provideMerge(deps))
-  return Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(
+  return Layer.mergeAll(TeamServiceLive, MonitorService.layer, CheckerService.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(withPolicy, deps)),
   )
 }
@@ -108,22 +116,35 @@ const readJsonBody = (req: IncomingMessage): Promise<Record<string, unknown> | u
     }
   })
 
-export const startTestServer = async (): Promise<TestServer> => {
-  const databaseUrl = requireEnv("DATABASE_URL")
-  const secret = requireEnv("BETTER_AUTH_SECRET")
+export interface StartServerOptions {
+  /** Port to listen on. Use 0 for an ephemeral test port. */
+  readonly port: number
+  readonly databaseUrl: string
+  readonly secret: string
+  /**
+   * Public origin the browser uses (BetterAuth links/cookies). Defaults to
+   * the API's own base URL, which is correct when UI and API share an origin.
+   * In `npm run dev` the UI is on Vite (e.g. http://localhost:5173) with
+   * `/api` proxied here, so pass the Vite origin explicitly.
+   */
+  readonly baseURL?: string | undefined
+}
+
+export const startServer = async (options: StartServerOptions): Promise<TestServer> => {
+  const { port, databaseUrl, secret } = options
   const services = ServicesLive(databaseUrl)
   const runtime = ManagedRuntime.make(services)
   const dbForAuth = await runtime.runPromise(Db)
 
   const nodeServer: Server = createServer(() => {})
   await new Promise<void>((resolve) => {
-    nodeServer.listen(0, "127.0.0.1", () => resolve())
+    nodeServer.listen(port, "127.0.0.1", () => resolve())
   })
   const address = nodeServer.address()
-  const port = typeof address === "object" && address !== null ? address.port : 0
-  const baseUrl = `http://127.0.0.1:${port}`
+  const actualPort = typeof address === "object" && address !== null ? address.port : port
+  const baseUrl = `http://127.0.0.1:${actualPort}`
 
-  const auth: FerritAuth = createAuth(dbForAuth, { secret, baseURL: baseUrl })
+  const auth: FerritAuth = createAuth(dbForAuth, { secret, baseURL: options.baseURL ?? baseUrl })
 
   const requireUser = Effect.fn("http.requireUser")(function*(req: IncomingMessage) {
     const cookie = req.headers["cookie"]
@@ -142,6 +163,8 @@ export const startTestServer = async (): Promise<TestServer> => {
   const respond = Effect.fn("http.respond")(function*(req: IncomingMessage) {
     const teams = yield* TeamService
     const monitors = yield* MonitorService
+    const checker = yield* CheckerService
+    const checks = yield* CheckRepository
 
     const url = new URL(req.url ?? "/", "http://localhost")
     const method = (req.method ?? "GET").toUpperCase()
@@ -196,6 +219,24 @@ export const startTestServer = async (): Promise<TestServer> => {
     }
 
     const monitorById = /^\/api\/monitors\/([^/]+)$/.exec(url.pathname)
+    const monitorChecks = /^\/api\/monitors\/([^/]+)\/checks$/.exec(url.pathname)
+    const monitorCheckNow = /^\/api\/monitors\/([^/]+)\/check$/.exec(url.pathname)
+    if (monitorChecks !== null && method === "GET") {
+      const id = monitorChecks[1] as string
+      // Read-gate through the monitor so team membership is enforced.
+      yield* monitors.getById(id, me.userId)
+      const rawLimit = Number(url.searchParams.get("limit") ?? "20")
+      const limit = Number.isNaN(rawLimit) ? 20 : Math.min(50, Math.max(1, Math.floor(rawLimit)))
+      const history = yield* checks.listRecent(id, limit)
+      return { status: 200, payload: history.map((result) => Schema.encodeSync(CheckResult)(result)) }
+    }
+    if (monitorCheckNow !== null && method === "POST") {
+      const id = monitorCheckNow[1] as string
+      // Read-gate through the monitor so team membership is enforced.
+      yield* monitors.getById(id, me.userId)
+      const result = yield* checker.checkOne(id)
+      return { status: 200, payload: Schema.encodeSync(CheckResult)(result) }
+    }
     if (monitorById !== null) {
       const id = monitorById[1] as string
       if (method === "GET") {
@@ -265,6 +306,7 @@ export const startTestServer = async (): Promise<TestServer> => {
 
   return {
     baseUrl,
+    tick: () => runtime.runPromise(Effect.flatMap(CheckerService, (checker) => checker.tick())),
     close: async () => {
       await new Promise<void>((resolve, reject) => {
         nodeServer.close((error) => (error ? reject(error) : resolve()))
@@ -273,3 +315,10 @@ export const startTestServer = async (): Promise<TestServer> => {
     },
   }
 }
+
+export const startTestServer = async (): Promise<TestServer> =>
+  startServer({
+    port: 0,
+    databaseUrl: requireEnv("DATABASE_URL"),
+    secret: requireEnv("BETTER_AUTH_SECRET"),
+  })

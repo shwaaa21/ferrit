@@ -1,0 +1,183 @@
+import type { MonitorStatus } from "../lib/monitorsView.ts"
+import type { TeamOption } from "../components/TeamSwitcher.tsx"
+
+export interface ApiMonitor {
+  readonly id: string
+  readonly teamId: string
+  readonly name: string
+  readonly url: string
+  readonly paused: boolean
+  readonly lastStatus?: string | undefined
+}
+
+export interface DashboardMonitorView {
+  readonly id: string
+  readonly teamId: string
+  readonly name: string
+  readonly url: string
+  readonly status: MonitorStatus
+}
+
+export interface CreateMonitorInput {
+  readonly name: string
+  readonly url: string
+  readonly intervalMinutes: number
+}
+
+export interface ApiCheck {
+  readonly id: string
+  readonly monitorId: string
+  readonly checkedAt: string
+  readonly success: boolean
+  readonly latencyMs: number
+}
+
+export interface DashboardCheckSample {
+  readonly success: boolean
+  readonly latencyMs: number
+  readonly checkedAt: string
+}
+
+const MAX_DASHBOARD_SAMPLES = 50
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly tag?: string | undefined
+  readonly field?: string | undefined
+
+  constructor(status: number, message: string, options: { tag?: string | undefined; field?: string | undefined } = {}) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+    this.tag = options.tag
+    this.field = options.field
+  }
+}
+
+export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
+  const status: MonitorStatus = api.paused
+    ? "paused"
+    : api.lastStatus === "up" || api.lastStatus === "down"
+      ? api.lastStatus
+      : "pending"
+  return { id: api.id, teamId: api.teamId, name: api.name, url: api.url, status }
+}
+
+type Fetcher = typeof fetch
+
+const readError = async (res: Response, fallback: string): Promise<ApiError> => {
+  let tag: string | undefined
+  let field: string | undefined
+  let message = fallback
+  try {
+    const body = (await res.json()) as { tag?: unknown; field?: unknown; message?: unknown }
+    if (typeof body.tag === "string") {
+      tag = body.tag
+    }
+    if (typeof body.field === "string") {
+      field = body.field
+    }
+    if (typeof body.message === "string" && body.message.length > 0) {
+      message = body.message
+    }
+  } catch {
+    // Keep fallback message when body is not JSON.
+  }
+  return new ApiError(res.status, message, { tag, field })
+}
+
+const fetchGuarded = async (url: string, init: RequestInit, fetcher: Fetcher): Promise<Response> => {
+  try {
+    return await fetcher(url, init)
+  } catch {
+    throw new ApiError(0, "Network error: could not reach the server")
+  }
+}
+
+const readJson = async (res: Response, url: string): Promise<unknown> => {
+  const contentType = res.headers.get("content-type") ?? ""
+  if (!contentType.includes("application/json") && !contentType.includes("+json")) {
+    throw new ApiError(
+      res.status,
+      `Unexpected response from ${url} (status ${res.status}): expected JSON but got ${contentType || "no content-type"}. Is the API server running?`,
+    )
+  }
+  try {
+    return (await res.json()) as unknown
+  } catch {
+    throw new ApiError(
+      res.status,
+      `Unexpected response from ${url} (status ${res.status}): body was not valid JSON. Is the API server running?`,
+    )
+  }
+}
+
+const getJson = async (url: string, fetcher: Fetcher, fallback: string): Promise<unknown> => {
+  const res = await fetchGuarded(url, { credentials: "include" }, fetcher)
+  if (!res.ok) {
+    throw await readError(res, fallback)
+  }
+  return readJson(res, url)
+}
+
+export const fetchTeams = async (fetcher: Fetcher = fetch): Promise<ReadonlyArray<TeamOption>> => {
+  const body = (await getJson("/api/teams", fetcher, "Failed to load teams")) as Array<{
+    id: string
+    name: string
+  }>
+  return body.map((t) => ({ id: t.id, name: t.name }))
+}
+
+export const fetchMonitors = async (
+  teamId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ReadonlyArray<DashboardMonitorView>> => {
+  const body = (await getJson(
+    `/api/teams/${encodeURIComponent(teamId)}/monitors`,
+    fetcher,
+    "Failed to load monitors",
+  )) as Array<ApiMonitor>
+  return body.map(toMonitorViewItem)
+}
+
+export const fetchChecks = async (
+  monitorId: string,
+  limit: number,
+  fetcher: Fetcher = fetch,
+): Promise<ReadonlyArray<DashboardCheckSample>> => {
+  const url = `/api/monitors/${encodeURIComponent(monitorId)}/checks?limit=${encodeURIComponent(String(limit))}`
+  const body = (await getJson(url, fetcher, "Failed to load checks")) as Array<ApiCheck>
+  return body.map((check) => ({ success: check.success, latencyMs: check.latencyMs, checkedAt: check.checkedAt }))
+}
+
+/** Merges per-monitor samples newest-first for team aggregates. Caps at 50. */
+export const mergeCheckSamples = (
+  lists: ReadonlyArray<ReadonlyArray<DashboardCheckSample>>,
+): ReadonlyArray<DashboardCheckSample> => {
+  const all = lists.flat()
+  all.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime())
+  return all.slice(0, MAX_DASHBOARD_SAMPLES)
+}
+
+export const createMonitor = async (
+  teamId: string,
+  input: CreateMonitorInput,
+  fetcher: Fetcher = fetch,
+): Promise<DashboardMonitorView> => {
+  const url = `/api/teams/${encodeURIComponent(teamId)}/monitors`
+  const res = await fetchGuarded(
+    url,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    fetcher,
+  )
+  if (!res.ok) {
+    throw await readError(res, "Failed to create monitor")
+  }
+  const body = (await readJson(res, url)) as ApiMonitor
+  return toMonitorViewItem(body)
+}

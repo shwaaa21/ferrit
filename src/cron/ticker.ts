@@ -3,6 +3,22 @@ import { Effect } from "effect"
 
 export const DEFAULT_TICK_INTERVAL_MS = 60_000
 
+export interface TickerConfig {
+  readonly enabled: boolean
+  readonly intervalMs: number
+}
+
+/** Reads dev/host ticker wiring from env. Disabled via TICKER_ENABLED=0/false/no. */
+export const tickerConfigFromEnv = (
+  env: Readonly<Record<string, string | undefined>>,
+): TickerConfig => {
+  const rawEnabled = (env["TICKER_ENABLED"] ?? "1").trim().toLowerCase()
+  const enabled = rawEnabled !== "0" && rawEnabled !== "false" && rawEnabled !== "no"
+  const rawInterval = Number(env["TICKER_INTERVAL_MS"] ?? "")
+  const intervalMs = Number.isInteger(rawInterval) && rawInterval > 0 ? rawInterval : DEFAULT_TICK_INTERVAL_MS
+  return { enabled, intervalMs }
+}
+
 export interface TickerOptions {
   readonly intervalMs?: number | undefined
   readonly runImmediately?: boolean | undefined

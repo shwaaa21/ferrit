@@ -1,17 +1,20 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { DateTime, Effect, Layer, Option } from "effect"
+import { CheckResult } from "../../src/domain/CheckResult.ts"
 import { Team } from "../../src/domain/Team.ts"
 import { TeamMember } from "../../src/domain/TeamMember.ts"
 import { makeMonitor } from "../../src/domain/Monitor.ts"
 import { TeamRepository } from "../../src/application/TeamRepository.ts"
 import { TeamMemberRepository } from "../../src/application/TeamMemberRepository.ts"
 import { MonitorRepository } from "../../src/application/MonitorRepository.ts"
+import { CheckRepository } from "../../src/application/CheckRepository.ts"
 import { Db } from "../../src/adapters/persistence/drizzle/Db.ts"
 import { attempt } from "../../src/adapters/persistence/drizzle/effect.ts"
 import { users } from "../../src/adapters/persistence/drizzle/schema.ts"
 import { DrizzleTeamRepositoryLayer } from "../../src/adapters/persistence/drizzle/DrizzleTeamRepository.ts"
 import { DrizzleTeamMemberRepositoryLayer } from "../../src/adapters/persistence/drizzle/DrizzleTeamMemberRepository.ts"
 import { DrizzleMonitorRepositoryLayer } from "../../src/adapters/persistence/drizzle/DrizzleMonitorRepository.ts"
+import { DrizzleCheckRepositoryLayer } from "../../src/adapters/persistence/drizzle/DrizzleCheckRepository.ts"
 import { loadTestEnv, requireTestEnv } from "./env.ts"
 
 loadTestEnv()
@@ -21,11 +24,12 @@ const ReposLive = Layer.mergeAll(
   DrizzleTeamRepositoryLayer,
   DrizzleTeamMemberRepositoryLayer,
   DrizzleMonitorRepositoryLayer,
+  DrizzleCheckRepositoryLayer,
 )
 
 const TestLive = ReposLive.pipe(Layer.provideMerge(Db.layerConnectionString(DATABASE_URL)))
 
-type Deps = TeamRepository | TeamMemberRepository | MonitorRepository | Db
+type Deps = TeamRepository | TeamMemberRepository | MonitorRepository | CheckRepository | Db
 
 const run = <A, E>(program: Effect.Effect<A, E, Deps>): Promise<A> =>
   Effect.runPromise(Effect.scoped(Effect.provide(program, TestLive)) as Effect.Effect<A, E>)
@@ -130,6 +134,56 @@ describe("Postgres repositories", () => {
 
     expect(result.listed.map((m) => m.id)).toEqual([`d2-${suffix}`])
     expect(result.counted).toBe(1)
+  })
+
+  it("persists check results and lists recent newest-first with limit", async () => {
+    const suffix = uid("checks")
+    const result = await run(Effect.gen(function*() {
+      const teams = yield* TeamRepository
+      const monitors = yield* MonitorRepository
+      const checks = yield* CheckRepository
+      const now = at("2026-09-11T00:00:00.000Z")
+      yield* fixtureUser(`u-${suffix}`, `pg-checks-${suffix}@example.com`)
+      yield* teams.create(
+        new Team({ id: `t-${suffix}`, name: "PG checks team", ownerId: `u-${suffix}`, createdAt: now, updatedAt: now }),
+      )
+      const monitor = yield* makeMonitor({
+        id: `m-${suffix}`,
+        teamId: `t-${suffix}`,
+        createdByUserId: `u-${suffix}`,
+        name: "Checked site",
+        url: "https://example.com",
+        intervalMinutes: 5,
+        timeoutMs: 10000,
+        paused: false,
+        createdAt: now,
+        updatedAt: now,
+      }).pipe(Effect.orDie)
+      yield* monitors.create(monitor)
+      const sample = (id: string, checkedAtIso: string, success: boolean) =>
+        new CheckResult({
+          id,
+          monitorId: `m-${suffix}`,
+          checkedAt: at(checkedAtIso),
+          success,
+          statusCode: success ? 200 : 500,
+          latencyMs: 120,
+          ...(success ? {} : { errorTag: "StatusMismatch" as const, errorMessage: "Unexpected status 500" }),
+        })
+      yield* checks.insert(sample(`c1-${suffix}`, "2026-09-11T00:01:00.000Z", true))
+      yield* checks.insert(sample(`c2-${suffix}`, "2026-09-11T00:02:00.000Z", false))
+      yield* checks.insert(sample(`c3-${suffix}`, "2026-09-11T00:03:00.000Z", true))
+      const recent = yield* checks.listRecent(`m-${suffix}`, 2)
+      const purged = yield* checks.purgeBefore(at("2026-09-11T00:02:30.000Z"))
+      const remaining = yield* checks.listRecent(`m-${suffix}`, 10)
+      return { recent, purged, remaining }
+    }))
+
+    expect(result.recent.map((r) => r.id)).toEqual([`c3-${suffix}`, `c2-${suffix}`])
+    expect(result.recent[0]?.success).toBe(true)
+    expect(result.recent[1]?.statusCode).toBe(500)
+    expect(result.purged).toBe(2)
+    expect(result.remaining.map((r) => r.id)).toEqual([`c3-${suffix}`])
   })
 })
 

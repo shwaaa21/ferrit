@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node server/dev-server.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
@@ -12,6 +13,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "4.1.8",
+    "@tanstack/react-query": "^5.102.8",
     "better-auth": "1.7.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

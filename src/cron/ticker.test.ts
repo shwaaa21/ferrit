@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Effect } from "effect"
-import { startTicker } from "./ticker.ts"
+import { DEFAULT_TICK_INTERVAL_MS, startTicker, tickerConfigFromEnv } from "./ticker.ts"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -19,8 +19,7 @@ describe("startTicker", () => {
     expect(calls).toBe(afterStop)
   })
 
-  it("reports tick failures through onError without stopping", async () => {
-    let calls = 0
+  it("reports tick failures through onError without stopping", async () => {    let calls = 0
     const seen: Array<string> = []
     const tick = () =>
       Effect.andThen(
@@ -41,5 +40,26 @@ describe("startTicker", () => {
     expect(calls).toBeGreaterThanOrEqual(2)
     expect(seen.length).toBe(calls)
     expect(seen[0]).toContain("boom-")
+  })
+})
+
+describe("tickerConfigFromEnv", () => {
+  it("is enabled every minute by default", () => {
+    expect(tickerConfigFromEnv({})).toEqual({ enabled: true, intervalMs: DEFAULT_TICK_INTERVAL_MS })
+    expect(DEFAULT_TICK_INTERVAL_MS).toBe(60_000)
+  })
+
+  it("can be disabled via TICKER_ENABLED", () => {
+    expect(tickerConfigFromEnv({ TICKER_ENABLED: "0" }).enabled).toBe(false)
+    expect(tickerConfigFromEnv({ TICKER_ENABLED: "false" }).enabled).toBe(false)
+    expect(tickerConfigFromEnv({ TICKER_ENABLED: "no" }).enabled).toBe(false)
+    expect(tickerConfigFromEnv({ TICKER_ENABLED: "1" }).enabled).toBe(true)
+  })
+
+  it("accepts a custom positive interval and ignores garbage", () => {
+    expect(tickerConfigFromEnv({ TICKER_INTERVAL_MS: "5000" })).toEqual({ enabled: true, intervalMs: 5000 })
+    expect(tickerConfigFromEnv({ TICKER_INTERVAL_MS: "0" }).intervalMs).toBe(DEFAULT_TICK_INTERVAL_MS)
+    expect(tickerConfigFromEnv({ TICKER_INTERVAL_MS: "-3" }).intervalMs).toBe(DEFAULT_TICK_INTERVAL_MS)
+    expect(tickerConfigFromEnv({ TICKER_INTERVAL_MS: "soon" }).intervalMs).toBe(DEFAULT_TICK_INTERVAL_MS)
   })
 })
