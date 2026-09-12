@@ -1,0 +1,165 @@
+import { index, pgTable, primaryKey, text, boolean, integer, timestamp } from "drizzle-orm/pg-core"
+import { sql } from "drizzle-orm"
+
+/**
+ * Drizzle schema (Postgres 18, RDS).
+ * BetterAuth owns user/session/account/verification (its default camelCase
+ * shape, so no model/field mapping config is needed). Domain tables keep
+ * snake_case and reference user(id).
+ */
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("emailVerified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("createdAt").notNull(),
+  updatedAt: timestamp("updatedAt").notNull(),
+})
+
+export const sessions = pgTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  token: text("token").notNull().unique(),
+  createdAt: timestamp("createdAt").notNull(),
+  updatedAt: timestamp("updatedAt").notNull(),
+  ipAddress: text("ipAddress"),
+  userAgent: text("userAgent"),
+  userId: text("userId")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+})
+
+export const accounts = pgTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("accountId").notNull(),
+  providerId: text("providerId").notNull(),
+  userId: text("userId")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accessToken: text("accessToken"),
+  refreshToken: text("refreshToken"),
+  idToken: text("idToken"),
+  accessTokenExpiresAt: timestamp("accessTokenExpiresAt"),
+  refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt"),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: timestamp("createdAt").notNull(),
+  updatedAt: timestamp("updatedAt").notNull(),
+})
+
+export const verifications = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  createdAt: timestamp("createdAt"),
+  updatedAt: timestamp("updatedAt"),
+})
+
+export const teams = pgTable("teams", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => users.id),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+})
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teamId, t.userId] }),
+    index("idx_team_members_user_id").on(t.userId),
+  ],
+)
+
+export const monitors = pgTable(
+  "monitors",
+  {
+    id: text("id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    intervalMinutes: integer("interval_minutes").notNull(),
+    timeoutMs: integer("timeout_ms").notNull(),
+    expectedStatus: text("expected_status"),
+    headersJson: text("headers_json"),
+    paused: boolean("paused").notNull().default(false),
+    lastCheckAt: text("last_check_at"),
+    lastStatus: text("last_status"),
+    nextCheckAt: text("next_check_at").notNull(),
+    deletedAt: text("deleted_at"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_monitors_team_id").on(t.teamId).where(sql`${t.deletedAt} IS NULL`),
+    index("idx_monitors_next_check_at").on(t.nextCheckAt).where(
+      sql`${t.paused} = false AND ${t.deletedAt} IS NULL`,
+    ),
+  ],
+)
+
+export const checkResults = pgTable(
+  "check_results",
+  {
+    id: text("id").primaryKey(),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    checkedAt: text("checked_at").notNull(),
+    success: boolean("success").notNull(),
+    statusCode: integer("status_code"),
+    latencyMs: integer("latency_ms").notNull(),
+    errorTag: text("error_tag"),
+    errorMessage: text("error_message"),
+  },
+  (t) => [index("idx_check_results_monitor_id").on(t.monitorId, t.checkedAt)],
+)
+
+export const alertChannels = pgTable(
+  "alert_channels",
+  {
+    id: text("id").primaryKey(),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("idx_alert_channels_monitor").on(t.monitorId, t.email)],
+)
+
+export const alertNotifications = pgTable(
+  "alert_notifications",
+  {
+    id: text("id").primaryKey(),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    recipientEmail: text("recipient_email").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    sentAt: text("sent_at").notNull(),
+    providerMessageId: text("provider_message_id"),
+  },
+  (t) => [index("idx_alert_notifications_monitor_id").on(t.monitorId, t.sentAt)],
+)

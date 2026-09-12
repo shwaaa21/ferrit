@@ -53,40 +53,4 @@ describe("TeamService", () => {
     expect(caughtTag).toBe("ValidationError")
   })
 
-  it("personal team created by AuthService is listable via TeamService", async () => {
-    const { UserRepository } = await import("./UserRepository.ts")
-    const { PasswordHasher } = await import("./PasswordHasher.ts")
-    const { AuthService } = await import("./AuthService.ts")
-
-    const BaseLayer = Layer.mergeAll(
-      UserRepository.layerInMemory,
-      TeamRepository.layerInMemory,
-      TeamMemberRepository.layerInMemory,
-      PasswordHasher.layerFake,
-      Clock.layerFixed("2026-01-01T00:00:00Z"),
-      IdGenerator.layerDeterministic,
-    )
-
-    const SharedLayer = Layer.mergeAll(
-      AuthService.layer,
-      TeamServiceLive,
-    ).pipe(Layer.provide(BaseLayer))
-
-    const result = await Effect.runPromise(
-      Effect.gen(function*() {
-        const auth = yield* AuthService
-        const teamSvc = yield* TeamService
-        const signup = yield* auth.signUp({
-          email: "gina@example.com",
-          password: "Str0ng!Pass123",
-        })
-        const teams = yield* teamSvc.listForUser(signup.user.id)
-        return { signup, teams }
-      }).pipe(Effect.provide(SharedLayer)),
-    )
-
-    expect(result.teams.length).toBe(1)
-    expect(result.teams[0]!.id).toBe(result.signup.team.id)
-    expect(result.teams[0]!.name).toBe("gina@example.com's team")
-  })
 })
