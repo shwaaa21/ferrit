@@ -4,12 +4,12 @@ This file is the canonical AI-context for agents working in `app/`. Keep it shor
 
 ## Stack (pinned)
 
-- Effect `4.0.0-rc.112` · TypeScript 7.0.2 (tsgo) · React 19.2.8 · Vite 8.2.2 · Tailwind v4 · shadcn/ui · BetterAuth · Alchemy
+- Effect `4.0.0-rc.112` · TypeScript 7.0.2 (tsgo) · React 19.2.8 · Vite 8.2.2 · StyleX · BetterAuth · Alchemy
 - Use installed `effect` package for APIs. Use `repos/effect/` as reference only — do not import from it. Read `repos/effect/LLMS.md` before writing Effect code.
 
 ## Architectural boundaries (enforced)
 
-- `domain/` — business concepts & rules only. May import `effect/Schema`/`Data`. **Must not** import Alchemy, Tailwind, shadcn/ui, DB, HTTP framework, or cloud provider.
+- `domain/` — business concepts & rules only. May import `effect/Schema`/`Data`. **Must not** import Alchemy, StyleX, DB, HTTP framework, or cloud provider.
 - `application/` — use-cases & Effect services (ports). Depends on `domain/` + `effect`. Defines `Context.Tag`/`Layer`, `Schema.TaggedError`s, `Config`, retry/timeout policies. **Must not** import `adapters/`, `infrastructure/`, `ui/`.
 - `adapters/` — implements `application/` ports: HTTP (HttpApi/Hono), persistence (SqlClient/Drizzle), auth (BetterAuth), email, checker (fetch). Maps infra types to domain errors.
 - `infrastructure/` — Alchemy stacks only. Not imported by `domain/`/`application/`/`adapters/`. Cloud-specific code lives here.

@@ -1,6 +1,8 @@
 import { useState } from "react"
+import * as stylex from "@stylexjs/stylex"
 import { Activity, Plus } from "lucide-react"
 import { Button } from "../components/ui/button.tsx"
+import { Card } from "../components/ui/card.tsx"
 import { MonitorList } from "../components/MonitorList.tsx"
 import type { MonitorListState } from "../components/MonitorList.tsx"
 import { Sparkline } from "../components/Sparkline.tsx"
@@ -9,8 +11,10 @@ import type { TeamOption } from "../components/TeamSwitcher.tsx"
 import { UptimeSummary } from "../components/UptimeSummary.tsx"
 import { computeUptimeStats } from "../../domain/UptimeStats.ts"
 import type { CheckSample } from "../../domain/UptimeStats.ts"
+import { fieldStyles } from "../components/fieldStyles.ts"
 import { queryMonitors } from "../lib/monitorsView.ts"
 import type { MonitorStatus, MonitorViewItem } from "../lib/monitorsView.ts"
+import { tokens } from "../tokens.stylex.ts"
 
 export interface DashboardMonitor extends MonitorViewItem {
   readonly teamId: string
@@ -29,6 +33,148 @@ export interface DashboardProps {
 
 const STATUS_FILTERS: ReadonlyArray<MonitorStatus | "all"> = ["all", "up", "down", "paused", "pending"]
 const PAGE_SIZE = 10
+
+const styles = stylex.create({
+  root: {
+    minHeight: "100vh",
+    backgroundColor: tokens.bg,
+    color: tokens.fg,
+    fontFamily: tokens.fontSans,
+  },
+  header: {
+    position: "sticky",
+    top: 0,
+    zIndex: 30,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.border,
+    backgroundColor: tokens.bg,
+    backdropFilter: "blur(8px)",
+  },
+  headerInner: {
+    marginLeft: "auto",
+    marginRight: "auto",
+    maxWidth: tokens.maxWidth,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 16,
+    paddingLeft: 24,
+    paddingRight: 24,
+    paddingTop: 12,
+    paddingBottom: 12,
+  },
+  brand: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
+  logo: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 32,
+    width: 32,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.accent,
+    color: "#fff",
+  },
+  brandName: {
+    fontSize: 14,
+    fontWeight: 600,
+    letterSpacing: "-0.01em",
+  },
+  main: {
+    marginLeft: "auto",
+    marginRight: "auto",
+    maxWidth: tokens.maxWidth,
+    paddingLeft: 24,
+    paddingRight: 24,
+    paddingTop: 32,
+    paddingBottom: 32,
+  },
+  titleRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  title: {
+    margin: 0,
+    fontSize: 24,
+    fontWeight: 600,
+    letterSpacing: "-0.02em",
+    color: tokens.fg,
+  },
+  subtitle: {
+    margin: 0,
+    marginTop: 4,
+    fontSize: 14,
+    color: tokens.fgMuted,
+  },
+  statsGrid: {
+    marginTop: 24,
+    display: "grid",
+    gridTemplateColumns: "1fr",
+    gap: 16,
+    "@media (min-width: 640px)": {
+      gridTemplateColumns: "1fr 1fr",
+    },
+  },
+  checksCard: {
+    padding: 16,
+  },
+  checksTitle: {
+    fontSize: 14,
+    fontWeight: 500,
+    color: tokens.fg,
+  },
+  checksBody: {
+    marginTop: 8,
+  },
+  filters: {
+    marginTop: 24,
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
+  srOnly: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: "hidden",
+    clip: "rect(0, 0, 0, 0)",
+    whiteSpace: "nowrap",
+    borderWidth: 0,
+  },
+  searchInput: {
+    width: 280,
+    maxWidth: "100%",
+    "::placeholder": {
+      color: tokens.fgMuted,
+    },
+  },
+  filterButton: {
+    textTransform: "capitalize",
+  },
+  list: {
+    marginTop: 16,
+  },
+  pager: {
+    marginTop: 16,
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+  },
+  pageLabel: {
+    fontSize: 14,
+    color: tokens.fgMuted,
+  },
+})
 
 export function Dashboard({
   teams,
@@ -50,34 +196,34 @@ export function Dashboard({
   const stats = computeUptimeStats(checks)
 
   return (
-    <div className="min-h-screen bg-[var(--ferrit-bg)] text-[var(--ferrit-fg)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--ferrit-border)] bg-[var(--ferrit-bg)]/80 backdrop-blur">
-        <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-6 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-[var(--ferrit-radius-sm)] bg-[var(--ferrit-accent)] text-white">
-              <Activity className="h-4 w-4" />
+    <div {...stylex.props(styles.root)}>
+      <header {...stylex.props(styles.header)}>
+        <div {...stylex.props(styles.headerInner)}>
+          <div {...stylex.props(styles.brand)}>
+            <div {...stylex.props(styles.logo)}>
+              <Activity size={16} />
             </div>
-            <span className="text-sm font-semibold tracking-tight">Ferrit</span>
+            <span {...stylex.props(styles.brandName)}>Ferrit</span>
           </div>
           <TeamSwitcher teams={teams} currentTeamId={currentTeamId} onChange={onTeamChange} />
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1200px] px-6 py-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <main {...stylex.props(styles.main)}>
+        <div {...stylex.props(styles.titleRow)}>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Monitors</h1>
-            <p className="mt-1 text-sm text-[var(--ferrit-fg-muted)]">
+            <h1 {...stylex.props(styles.title)}>Monitors</h1>
+            <p {...stylex.props(styles.subtitle)}>
               {currentTeam !== undefined ? currentTeam.name : "Select a team"} — {teamMonitors.length} of 50 monitors used
             </p>
           </div>
           <Button>
-            <Plus className="h-4 w-4" />
+            <Plus size={16} />
             Create monitor
           </Button>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div {...stylex.props(styles.statsGrid)}>
           <UptimeSummary
             windowLabel="7d"
             total={stats.total}
@@ -85,17 +231,17 @@ export function Dashboard({
             p50LatencyMs={stats.p50LatencyMs}
             p95LatencyMs={stats.p95LatencyMs}
           />
-          <div className="rounded-lg border p-4">
-            <div className="text-sm font-medium">Recent checks</div>
-            <div className="mt-2">
+          <Card style={styles.checksCard}>
+            <div {...stylex.props(styles.checksTitle)}>Recent checks</div>
+            <div {...stylex.props(styles.checksBody)}>
               <Sparkline checks={checks} />
             </div>
-          </div>
+          </Card>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <label className="sr-only" htmlFor="monitor-search">
+        <div {...stylex.props(styles.filters)}>
+          <div>
+            <label {...stylex.props(styles.srOnly)} htmlFor="monitor-search">
               Search monitors
             </label>
             <input
@@ -106,7 +252,7 @@ export function Dashboard({
                 setPage(1)
               }}
               placeholder="Search name or URL…"
-              className="h-9 w-[280px] max-w-full rounded-[var(--ferrit-radius-sm)] border border-[var(--ferrit-border)] bg-[var(--ferrit-bg)] px-3 text-sm placeholder:text-[var(--ferrit-fg-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ferrit-accent)]"
+              {...stylex.props(fieldStyles.input, styles.searchInput)}
             />
           </div>
           {STATUS_FILTERS.map((s) => (
@@ -118,7 +264,7 @@ export function Dashboard({
                 setStatus(s)
                 setPage(1)
               }}
-              className="capitalize"
+              style={styles.filterButton}
               aria-pressed={status === s}
             >
               {s}
@@ -126,7 +272,7 @@ export function Dashboard({
           ))}
         </div>
 
-        <div className="mt-4">
+        <div {...stylex.props(styles.list)}>
           <MonitorList
             state={state}
             monitors={result.items}
@@ -137,7 +283,7 @@ export function Dashboard({
         </div>
 
         {result.totalPages > 1 ? (
-          <nav aria-label="Monitor pages" className="mt-4 flex items-center gap-2">
+          <nav aria-label="Monitor pages" {...stylex.props(styles.pager)}>
             <Button
               variant="outline"
               size="sm"
@@ -146,7 +292,7 @@ export function Dashboard({
             >
               Previous
             </Button>
-            <span className="text-sm text-muted-foreground" aria-live="polite">
+            <span {...stylex.props(styles.pageLabel)} aria-live="polite">
               Page {result.page} of {result.totalPages}
             </span>
             <Button

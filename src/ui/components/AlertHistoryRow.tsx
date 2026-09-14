@@ -1,4 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
 import { formatAlertTime } from "../../lib/formatAlertTime.ts"
+import { tokens } from "../tokens.stylex.ts"
 
 export type AlertHistoryRowKind = "down" | "recovery"
 export type AlertHistoryRowStatus = "sent" | "failed" | "throttled"
@@ -21,20 +23,65 @@ const STATUS_LABEL: Record<AlertHistoryRowStatus, string> = {
   throttled: "Throttled",
 }
 
+const styles = stylex.create({
+  row: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 16,
+    paddingLeft: 16,
+    paddingRight: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+  },
+  main: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 2,
+  },
+  kind: {
+    fontSize: 14,
+    fontWeight: 500,
+    color: tokens.fg,
+  },
+  muted: {
+    fontSize: 14,
+    color: tokens.fgMuted,
+  },
+  meta: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
+  pill: {
+    display: "inline-flex",
+    alignItems: "center",
+    borderRadius: 6,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.border,
+    paddingLeft: 8,
+    paddingRight: 8,
+    paddingTop: 2,
+    paddingBottom: 2,
+    fontSize: 12,
+    fontWeight: 500,
+    color: tokens.fg,
+  },
+})
+
 export function AlertHistoryRow({ kind, status, recipient, sentAt }: AlertHistoryRowProps) {
   return (
-    <li className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium">{KIND_LABEL[kind]}</span>
-        <span className="text-sm text-muted-foreground">{recipient}</span>
+    <li {...stylex.props(styles.row)}>
+      <div {...stylex.props(styles.main)}>
+        <span {...stylex.props(styles.kind)}>{KIND_LABEL[kind]}</span>
+        <span {...stylex.props(styles.muted)}>{recipient}</span>
       </div>
-      <div className="flex items-center gap-3">
-        <span className="text-sm text-muted-foreground">
+      <div {...stylex.props(styles.meta)}>
+        <span {...stylex.props(styles.muted)}>
           <time dateTime={sentAt}>{formatAlertTime(sentAt)}</time>
         </span>
-        <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium">
-          {STATUS_LABEL[status]}
-        </span>
+        <span {...stylex.props(styles.pill)}>{STATUS_LABEL[status]}</span>
       </div>
     </li>
   )

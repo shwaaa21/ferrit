@@ -1,10 +1,51 @@
 import { useEffect, useState } from "react"
+import * as stylex from "@stylexjs/stylex"
 import { authClient } from "./ui/api/auth-client.ts"
 import { useMonitors, useCreateMonitor, useTeamChecks, useTeams } from "./ui/api/useDashboardData.ts"
-import { SignupForm } from "./ui/components/SignupForm.tsx"
-import { LoginForm } from "./ui/components/LoginForm.tsx"
+import { AuthPage } from "./ui/components/AuthPage.tsx"
 import { CreateMonitorForm, type CreateMonitorFormValue } from "./ui/components/CreateMonitorForm.tsx"
 import { Dashboard } from "./ui/routes/Dashboard.tsx"
+import { tokens } from "./ui/tokens.stylex.ts"
+
+const styles = stylex.create({
+  narrow: {
+    marginLeft: "auto",
+    marginRight: "auto",
+    maxWidth: 384,
+    padding: 24,
+  },
+  muted: {
+    margin: 0,
+    fontSize: 14,
+    color: tokens.fgMuted,
+  },
+  error: {
+    margin: 0,
+    fontSize: 14,
+    color: tokens.statusDown,
+  },
+  retry: {
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    padding: 0,
+    marginTop: 16,
+    fontSize: 14,
+    color: tokens.fg,
+    textDecorationLine: "underline",
+    cursor: "pointer",
+  },
+  createSection: {
+    marginLeft: "auto",
+    marginRight: "auto",
+    maxWidth: tokens.maxWidth,
+    paddingLeft: 24,
+    paddingRight: 24,
+    paddingBottom: 32,
+  },
+  createInner: {
+    maxWidth: 384,
+  },
+})
 
 function App() {
   const { data: session, isPending } = authClient.useSession()
@@ -14,85 +55,51 @@ function App() {
 
   if (isPending) {
     return (
-      <main className="mx-auto max-w-sm p-6">
-        <p className="text-sm text-muted-foreground">Loading…</p>
+      <main {...stylex.props(styles.narrow)}>
+        <p {...stylex.props(styles.muted)}>Loading…</p>
       </main>
     )
   }
 
   if (session === null) {
-    const switcher = view === "login" ? (
-      <p className="mt-4 text-center text-sm">
-        No account yet?{" "}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => {
-            setError(undefined)
-            setView("signup")
-          }}
-        >
-          Create one
-        </button>
-      </p>
-    ) : (
-      <p className="mt-4 text-center text-sm">
-        Already have an account?{" "}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => {
-            setError(undefined)
-            setView("login")
-          }}
-        >
-          Log in
-        </button>
-      </p>
-    )
     return (
-      <main className="mx-auto max-w-sm p-6">
-        {view === "login" ? (
-          <LoginForm
-            pending={pending}
-            error={error}
-            onSubmit={({ email, password }) => {
-              setPending(true)
-              setError(undefined)
-              void authClient.signIn.email(
-                { email, password },
-                {
-                  onSuccess: () => setPending(false),
-                  onError: () => {
-                    setPending(false)
-                    setError("Invalid email or password")
-                  },
-                },
-              )
-            }}
-          />
-        ) : (
-          <SignupForm
-            pending={pending}
-            error={error}
-            onSubmit={({ name, email, password }) => {
-              setPending(true)
-              setError(undefined)
-              void authClient.signUp.email(
-                { name, email, password },
-                {
-                  onSuccess: () => setPending(false),
-                  onError: ({ error }) => {
-                    setPending(false)
-                    setError(error.message)
-                  },
-                },
-              )
-            }}
-          />
-        )}
-        {switcher}
-      </main>
+      <AuthPage
+        view={view}
+        pending={pending}
+        error={error}
+        onLogin={({ email, password }) => {
+          setPending(true)
+          setError(undefined)
+          void authClient.signIn.email(
+            { email, password },
+            {
+              onSuccess: () => setPending(false),
+              onError: () => {
+                setPending(false)
+                setError("Invalid email or password")
+              },
+            },
+          )
+        }}
+        onSignup={({ name, email, password }) => {
+          setPending(true)
+          setError(undefined)
+          void authClient.signUp.email(
+            { name, email, password },
+            {
+              onSuccess: () => setPending(false),
+              onError: ({ error }) => {
+                setPending(false)
+                setError(error.message)
+              },
+            },
+          )
+        }}
+        onViewChange={(next) => {
+          setError(undefined)
+          setView(next)
+        }}
+      />
     )
   }
 
@@ -119,19 +126,19 @@ function AuthenticatedApp() {
 
   if (teamsState === "loading") {
     return (
-      <main className="mx-auto max-w-sm p-6">
-        <p className="text-sm text-muted-foreground">Loading teams…</p>
+      <main {...stylex.props(styles.narrow)}>
+        <p {...stylex.props(styles.muted)}>Loading teams…</p>
       </main>
     )
   }
 
   if (teamsState === "error" || teams.length === 0 || activeTeamId === undefined) {
     return (
-      <main className="mx-auto max-w-sm p-6">
-        <p role="alert" className="text-sm text-red-600">
+      <main {...stylex.props(styles.narrow)}>
+        <p role="alert" {...stylex.props(styles.error)}>
           {teamsError ?? "No teams found for this account yet."}
         </p>
-        <button type="button" className="mt-4 underline" onClick={retryTeams}>
+        <button type="button" {...stylex.props(styles.retry)} onClick={retryTeams}>
           Retry
         </button>
       </main>
@@ -155,8 +162,8 @@ function AuthenticatedApp() {
         onRetry={retryMonitors}
         onTeamChange={setCurrentTeamId}
       />
-      <div className="mx-auto max-w-[1200px] px-6 pb-8">
-        <div className="max-w-sm">
+      <div {...stylex.props(styles.createSection)}>
+        <div {...stylex.props(styles.createInner)}>
           <CreateMonitorForm
             pending={createMonitorMutation.pending}
             error={createMonitorMutation.errorMessage}

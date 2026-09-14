@@ -1,41 +1,122 @@
 import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "../../../lib/cn.ts"
+import * as stylex from "@stylexjs/stylex"
+import type { StyleXStyles } from "@stylexjs/stylex"
+import { tokens } from "../../tokens.stylex.ts"
 
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--ferrit-radius-sm)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ferrit-accent)] disabled:pointer-events-none disabled:opacity-50",
-  {
-    variants: {
-      variant: {
-        default: "bg-[var(--ferrit-accent)] text-[var(--ferrit-accent-foreground)] hover:opacity-90 shadow-sm",
-        outline: "border border-[var(--ferrit-border)] bg-transparent hover:bg-[var(--ferrit-bg-subtle)]",
-        ghost: "hover:bg-[var(--ferrit-bg-subtle)]",
-        subtle: "bg-[var(--ferrit-bg-subtle)] hover:bg-[var(--ferrit-border)]",
-      },
-      size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 px-3 text-xs",
-        lg: "h-10 px-6",
-        icon: "h-9 w-9",
-      },
+const styles = stylex.create({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    whiteSpace: "nowrap",
+    borderRadius: tokens.radiusSm,
+    fontSize: 14,
+    fontWeight: 500,
+    fontFamily: tokens.fontSans,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: "transparent",
+    cursor: "pointer",
+    transitionProperty: "background-color, opacity, box-shadow",
+    transitionDuration: "0.15s",
+    ":focus-visible": {
+      outlineWidth: 2,
+      outlineStyle: "solid",
+      outlineColor: tokens.accent,
+      outlineOffset: 2,
     },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
+    ":disabled": {
+      opacity: 0.5,
+      pointerEvents: "none",
     },
   },
-)
+  default: {
+    backgroundColor: tokens.accent,
+    color: tokens.accentFg,
+    boxShadow: tokens.shadowSm,
+    ":hover": {
+      opacity: 0.9,
+    },
+  },
+  outline: {
+    borderColor: tokens.border,
+    backgroundColor: "transparent",
+    color: tokens.fg,
+    ":hover": {
+      backgroundColor: tokens.bgSubtle,
+    },
+  },
+  ghost: {
+    backgroundColor: "transparent",
+    color: tokens.fg,
+    ":hover": {
+      backgroundColor: tokens.bgSubtle,
+    },
+  },
+  subtle: {
+    backgroundColor: tokens.bgSubtle,
+    color: tokens.fg,
+    ":hover": {
+      backgroundColor: tokens.border,
+    },
+  },
+  sizeDefault: {
+    minHeight: 36,
+    paddingLeft: 16,
+    paddingRight: 16,
+    paddingTop: 8,
+    paddingBottom: 8,
+  },
+  sizeSm: {
+    minHeight: 32,
+    paddingLeft: 12,
+    paddingRight: 12,
+    fontSize: 12,
+  },
+  sizeLg: {
+    minHeight: 40,
+    paddingLeft: 24,
+    paddingRight: 24,
+  },
+  sizeIcon: {
+    minHeight: 36,
+    width: 36,
+    paddingLeft: 0,
+    paddingRight: 0,
+  },
+})
 
-export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {}
+export type ButtonVariant = "default" | "outline" | "ghost" | "subtle"
+export type ButtonSize = "default" | "sm" | "lg" | "icon"
+
+const variantStyles: Record<ButtonVariant, StyleXStyles> = {
+  default: styles.default,
+  outline: styles.outline,
+  ghost: styles.ghost,
+  subtle: styles.subtle,
+}
+
+const sizeStyles: Record<ButtonSize, StyleXStyles> = {
+  default: styles.sizeDefault,
+  sm: styles.sizeSm,
+  lg: styles.sizeLg,
+  icon: styles.sizeIcon,
+}
+
+export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className" | "style"> {
+  readonly variant?: ButtonVariant
+  readonly size?: ButtonSize
+  readonly style?: StyleXStyles
+}
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => {
+  ({ variant = "default", size = "default", style, type = "button", ...props }, ref) => {
     return (
       <button
-        className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
+        type={type}
+        {...stylex.props(styles.base, variantStyles[variant], sizeStyles[size], style)}
         {...props}
       />
     )

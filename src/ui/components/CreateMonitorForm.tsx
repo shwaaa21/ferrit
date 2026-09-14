@@ -1,5 +1,7 @@
+import * as stylex from "@stylexjs/stylex"
 import { Button } from "./ui/button.tsx"
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card.tsx"
+import { fieldStyles } from "./fieldStyles.ts"
 
 export const VALID_INTERVALS: ReadonlyArray<number> = [1, 5, 15, 30, 60]
 
@@ -61,9 +63,15 @@ export interface CreateMonitorFormProps {
   readonly onSubmit: (input: CreateMonitorFormValue) => void
 }
 
+const styles = stylex.create({
+  card: {
+    width: "100%",
+  },
+})
+
 export function CreateMonitorForm({ pending, error, onSubmit }: CreateMonitorFormProps) {
   return (
-    <Card className="w-full">
+    <Card style={styles.card}>
       <CardHeader>
         <CardTitle>Create monitor</CardTitle>
       </CardHeader>
@@ -74,25 +82,36 @@ export function CreateMonitorForm({ pending, error, onSubmit }: CreateMonitorFor
             const data = new FormData(e.currentTarget)
             submitCreateMonitorForm((name) => data.get(name), onSubmit)
           }}
-          className="flex flex-col gap-3"
+          {...stylex.props(fieldStyles.form)}
         >
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             Name
-            <input name="name" type="text" required maxLength={80} placeholder="Shop" className="h-9 rounded-md border px-3" />
+            <input
+              name="name"
+              type="text"
+              required
+              maxLength={80}
+              placeholder="Shop"
+              {...stylex.props(fieldStyles.input)}
+            />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             URL
             <input
               name="url"
               type="url"
               required
               placeholder="https://shop.example.com"
-              className="h-9 rounded-md border px-3 font-mono"
+              {...stylex.props(fieldStyles.input, fieldStyles.inputMono)}
             />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             Check every
-            <select name="intervalMinutes" defaultValue="5" className="h-9 rounded-md border px-3">
+            <select
+              name="intervalMinutes"
+              defaultValue="5"
+              {...stylex.props(fieldStyles.select)}
+            >
               {VALID_INTERVALS.map((minutes) => (
                 <option key={minutes} value={minutes}>
                   {minutes} min
@@ -101,7 +120,7 @@ export function CreateMonitorForm({ pending, error, onSubmit }: CreateMonitorFor
             </select>
           </label>
           {error !== undefined ? (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" {...stylex.props(fieldStyles.error)}>
               {error}
             </p>
           ) : null}

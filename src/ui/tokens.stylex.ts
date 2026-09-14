@@ -1,0 +1,54 @@
+import * as stylex from "@stylexjs/stylex";
+
+// Ferrit design tokens — single source of truth for color, type, shape.
+// Simplified during the Tailwind → StyleX migration: unused brand-gradient
+// stops and duplicate generic status colors were dropped; semantic
+// `status*` tokens cover all status UI. Dark mode follows
+// `prefers-color-scheme` (the old manual `.dark` class had no JS wiring;
+// add a `stylex.createTheme(tokens, …)` theme later if a toggle is needed).
+export const tokens = stylex.defineVars({
+  bg: {
+    default: "hsl(0 0% 98%)",
+    "@media (prefers-color-scheme: dark)": "hsl(240 10% 4%)",
+  },
+  bgSubtle: {
+    default: "hsl(240 5% 96%)",
+    "@media (prefers-color-scheme: dark)": "hsl(240 6% 10%)",
+  },
+  fg: {
+    default: "hsl(240 6% 10%)",
+    "@media (prefers-color-scheme: dark)": "hsl(0 0% 98%)",
+  },
+  fgMuted: {
+    default: "hsl(240 4% 46%)",
+    "@media (prefers-color-scheme: dark)": "hsl(240 5% 65%)",
+  },
+  border: {
+    default: "hsl(240 6% 90%)",
+    "@media (prefers-color-scheme: dark)": "hsl(240 4% 16%)",
+  },
+  accent: {
+    default: "hsl(19 100% 50%)",
+    "@media (prefers-color-scheme: dark)": "hsl(25 100% 62%)",
+  },
+  accentFg: "hsl(0 0% 100%)",
+  statusUp: "hsl(160 84% 39%)",
+  statusDown: "hsl(0 84% 60%)",
+  statusPaused: "hsl(240 5% 65%)",
+  statusPending: "hsl(38 92% 50%)",
+  fontSans: '"Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif',
+  fontMono: '"JetBrains Mono", ui-monospace, monospace',
+  radius: "12px",
+  radiusSm: "8px",
+  maxWidth: "1200px",
+  shadowSm: {
+    default: "0 1px 2px 0 hsl(0 0% 0% / 0.05)",
+    "@media (prefers-color-scheme: dark)": "0 1px 2px 0 hsl(0 0% 0% / 0.3)",
+  },
+  shadowMd: {
+    default:
+      "0 4px 6px -1px hsl(0 0% 0% / 0.1), 0 2px 4px -2px hsl(0 0% 0% / 0.1)",
+    "@media (prefers-color-scheme: dark)":
+      "0 4px 6px -1px hsl(0 0% 0% / 0.3), 0 2px 4px -2px hsl(0 0% 0% / 0.2)",
+  },
+});

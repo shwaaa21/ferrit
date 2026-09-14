@@ -35,8 +35,7 @@ per `repos/effect/LLMS.md` and `ai-docs/src/01_effect/03_services`.
 | Effect | 4.0.0-rc.112 | Config, Layer, typed errors, Scope, Schedule, Telemetry all needed. Pin RC until stable. |
 | BetterAuth | latest (to be pinned on install) | Session + email/password with minimal own crypto; integrates with Postgres. Alternative: Auth.js — see ADR-003. |
 | Alchemy | latest (to be pinned) | IaC that abstracts Cloudflare/AWS; `alchemy.run.ts` entry. |
-| Tailwind CSS | v4 | Design-token driven, shadcn compatible. |
-| shadcn/ui | latest | Headless primitives; customized, not used as unmodified theme. |
+| StyleX | 0.19 | Compiled atomic CSS; tokens via `defineVars`, variants via `stylex.create` + `stylex.props`. |
 | React + Vite | 19.2.8 / 8.2.2 | Already scaffolded. |
 | DB | Postgres (prod) + SQLite/D1 (local/Cloudflare fallback) | BetterAuth supports Postgres; effect/sql-pg exists. Alternatives in ADR-004. |
 | ORM/Migration | Drizzle OR effect/sql — decision deferred to M0.2 | Both play with Effect; Drizzle has BetterAuth adapter maturity. |
@@ -456,18 +455,17 @@ export const FerritApi = HttpApi.make("ferrit")
 
 ### 9.2 Design system
 
-Tokens (in `src/ui/tokens/tokens.css` — Tailwind `@theme`):
+Tokens (in `src/ui/tokens.stylex.ts` — StyleX `defineVars`, simplified 2026-09-14):
 
-- **Color**: `--ferrit-bg` (zinc-50/950), `--ferrit-accent` (brand flame orange, `hsl(19 100% 50%)`), gradient feature palette `--ferrit-peach/coral/orange/flame/pink/magenta/purple`, `--ferrit-success` (emerald 500), `--ferrit-danger` (red 500), `--ferrit-warning` (amber 500), `--ferrit-muted` (zinc 400), semantic `--status-up/down/paused`.
+- **Color**: `--bg`, `--accent` (brand flame orange, `hsl(19 100% 50%)`), semantic `--status-up/down/paused/pending`. Unused gradient stops and duplicate generic status colors were dropped in the StyleX migration.
 - **Typography**: `Instrument Sans` or `Inter` for UI (figure at M0.1), `JetBrains Mono` for URLs/latency. Scale: 12/14/16/20/24/32 with 1.25 ratio. Weight 400/500/600.
 - **Spacing**: 4pt base (4,8,12,16,24,32,48). Layout max-width 1200, card radius 12, border zinc-200.
 - **Shadows**: subtle `shadow-sm` for cards, `shadow-md` for dialogs.
 - **Motion**: 150ms ease for interactions; no heavy animation.
 
 Component customization strategy:
-- Start from shadcn `Button`, `Input`, `Card`, `Dialog`, `Table`, `Badge`, `Tabs`, `Toast` (sonner).
-- Override via `className` + token CSS; do not fork shadcn internals.
-- Dark mode: `class` strategy, tokens flip via `prefers-color-scheme` + manual toggle (persist in localStorage).
+- StyleX `Button`, `Badge`, `Card` primitives in `src/ui/components/ui/` with `variant`/`size` props; style overrides via the `style` prop (`StyleXStyles`), never `className` strings.
+- Dark mode: tokens flip via `prefers-color-scheme` in `defineVars` (no manual toggle wired yet; add a `createTheme` theme if one is needed).
 
 ### 9.3 States
 

@@ -1,5 +1,7 @@
+import * as stylex from "@stylexjs/stylex"
 import { Button } from "./ui/button.tsx"
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card.tsx"
+import { fieldStyles } from "./fieldStyles.ts"
 
 export interface SignupFormProps {
   readonly pending: boolean
@@ -7,9 +9,18 @@ export interface SignupFormProps {
   readonly onSubmit: (input: { name: string; email: string; password: string }) => void
 }
 
+const styles = stylex.create({
+  card: {
+    marginLeft: "auto",
+    marginRight: "auto",
+    width: "100%",
+    maxWidth: 384,
+  },
+})
+
 export function SignupForm({ pending, error, onSubmit }: SignupFormProps) {
   return (
-    <Card className="mx-auto w-full max-w-sm">
+    <Card style={styles.card}>
       <CardHeader>
         <CardTitle>Create account</CardTitle>
       </CardHeader>
@@ -24,17 +35,29 @@ export function SignupForm({ pending, error, onSubmit }: SignupFormProps) {
               password: String(data.get("password") ?? ""),
             })
           }}
-          className="flex flex-col gap-3"
+          {...stylex.props(fieldStyles.form)}
         >
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             Name
-            <input name="name" type="text" required autoComplete="name" className="h-9 rounded-md border px-3" />
+            <input
+              name="name"
+              type="text"
+              required
+              autoComplete="name"
+              {...stylex.props(fieldStyles.input)}
+            />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             Email
-            <input name="email" type="email" required autoComplete="email" className="h-9 rounded-md border px-3" />
+            <input
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              {...stylex.props(fieldStyles.input)}
+            />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
+          <label {...stylex.props(fieldStyles.label)}>
             Password
             <input
               name="password"
@@ -42,11 +65,11 @@ export function SignupForm({ pending, error, onSubmit }: SignupFormProps) {
               required
               minLength={8}
               autoComplete="new-password"
-              className="h-9 rounded-md border px-3"
+              {...stylex.props(fieldStyles.input)}
             />
           </label>
           {error !== undefined ? (
-            <p role="alert" className="text-sm text-red-600">
+            <p role="alert" {...stylex.props(fieldStyles.error)}>
               {error}
             </p>
           ) : null}
