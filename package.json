@@ -12,30 +12,28 @@
     "prepare": "effect-tsgo patch --typescript --oxlint"
   },
   "dependencies": {
+    "@effect/platform-node": "4.1.7",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@main",
     "@stylexjs/stylex": "^0.19.0",
-    "@tanstack/react-query": "^5.102.8",
     "better-auth": "1.7.4",
     "drizzle-orm": "0.45.2",
-    "effect": "4.0.0-rc.112",
-    "lucide-react": "^1.43.0",
+    "effect": "4.1.7",
     "pg": "^8.16.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main"
   },
   "devDependencies": {
+    "@effect/tsgo": "0.44.0",
+    "@effect/vitest": "4.1.7",
     "@stylexjs/unplugin": "^0.19.0",
     "@types/node": "^24.13.3",
     "@types/pg": "^8.15.0",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.4",
-    "@vitejs/plugin-react": "^6.1.0",
     "@vitest/coverage-v8": "^5.0.0",
     "drizzle-kit": "^0.31.0",
     "oxlint": "1.82.0",
+    "oxlint-tsgolint": "7.0.2001",
     "typescript": "7.0.2",
     "vite": "^8.2.2",
-    "oxlint-tsgolint": "7.0.2001",
-    "@effect/tsgo": "0.44.0",
-    "vitest": "^3.2.7"
+    "vitest": "^5.0.0"
   }
 }

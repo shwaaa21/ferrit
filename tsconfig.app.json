@@ -20,7 +20,11 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* Effect UI requires strict mode */
+    "strict": true,
+    "exactOptionalPropertyTypes": true
   },
   "include": ["src"]
 }

@@ -4,7 +4,8 @@ This file is the canonical AI-context for agents working in `app/`. Keep it shor
 
 ## Stack (pinned)
 
-- Effect `4.0.0-rc.112` · TypeScript 7.0.2 (tsgo) · React 19.2.8 · Vite 8.2.2 · StyleX · BetterAuth · Alchemy
+- Effect `4.1.7` · TypeScript 7.0.2 (tsgo) · `@effect/ui` (Effect UI, Elm-architecture; snapshot build) · Vite 8.2.2 · StyleX · BetterAuth · Alchemy
+- Frontend framework is **Effect UI** (`@effect/ui`, `@effect/ui-kit`), not React. Read `node_modules/@effect/ui/AGENTS.md` (+ `LLMS.md` in the Effect-TS/ui repo) before writing UI. Components are `Html.component` (`Schema` props/model/message), pure `init`/`update`/`view`, side effects as `Command`s, data via `Query.Service`, `Component.provide` Layers. `@effect/ui-kit` styled reference: https://www.effectcn.com/
 - Use installed `effect` package for APIs. Use `repos/effect/` as reference only — do not import from it. Read `repos/effect/LLMS.md` before writing Effect code.
 
 ## Architectural boundaries (enforced)
@@ -13,10 +14,10 @@ This file is the canonical AI-context for agents working in `app/`. Keep it shor
 - `application/` — use-cases & Effect services (ports). Depends on `domain/` + `effect`. Defines `Context.Tag`/`Layer`, `Schema.TaggedError`s, `Config`, retry/timeout policies. **Must not** import `adapters/`, `infrastructure/`, `ui/`.
 - `adapters/` — implements `application/` ports: HTTP (HttpApi/Hono), persistence (SqlClient/Drizzle), auth (BetterAuth), email, checker (fetch). Maps infra types to domain errors.
 - `infrastructure/` — Alchemy stacks only. Not imported by `domain/`/`application/`/`adapters/`. Cloud-specific code lives here.
-- `ui/` — React + Vite presentation. Calls application only via HTTP `fetch`; never imports `application/` services or DB directly.
+- `ui/` — Effect UI + Vite presentation. Calls application only via HTTP `fetch` (`Query.Service`/`Command`s); never imports `application/` services or DB directly.
 - `test/test-layers/` — reusable test Layers/fixtures (InMemory repos, Fake Email/Checker, Fixed Clock).
 
-Route handlers translate transport input → application commands and typed errors → HTTP responses. No business logic in handlers or React components.
+Route handlers translate transport input → application commands and typed errors → HTTP responses. No business logic in handlers or UI components.
 
 ## Effect idioms (required)
 
@@ -31,6 +32,7 @@ Route handlers translate transport input → application commands and typed erro
 
 - Strict red-green-refactor. Define behavior (inputs/outputs/effects/errors) → write failing test → minimal impl → refactor. Show the test and explain behavior before implementing production code unless explicitly told to proceed autonomously.
 - Tests focus on behavior, not internals.
+- UI tests use `@effect/ui` testing (`HtmlScene`, `HtmlPlay`, `Story`, `HtmlServer.renderToHtml`) + `@effect/vitest`, not React Testing Library.
 - Layout: `src/**/*.test.ts` (unit beside code), `test/integration/` (adapter/DB), `test/e2e/` (critical journeys), `test/test-layers/` (fixtures).
 - Every feature needs happy path + validation failures + typed domain/app errors + authorization cases + regression tests.
 - Keep domain tests independent of infra; integration tests own adapter boundaries; e2e only for critical user journeys.
@@ -39,7 +41,7 @@ Route handlers translate transport input → application commands and typed erro
 
 - `docs/spec.md` — product spec (20 sections, PA-*/UQ-*, updated 2026-09-09: team sharing + custom headers + AWS). See `docs/spec.md:2` for decision log.
 - `docs/architecture.md` — repo structure, domain model (Team/TeamMember/Monitor.headers), services (PolicyService, TeamService), error/persistence/API/UI, infra/local-dev (AWS), security/observability/deployment.
-- `docs/decisions.md` — ADRs including ADR-005 TanStack yes, ADR-015 Team ACL, ADR-016 Headers.
+- `docs/decisions.md` — ADRs incl. ADR-005 (superseded: React+TanStack → Effect UI on this branch), ADR-015 Team ACL, ADR-016 Headers.
 - `docs/roadmap.md` — milestones M0→M6 with M2b Team ACL inserted, headers and AWS reflected.
 
 ## Current project phase

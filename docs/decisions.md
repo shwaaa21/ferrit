@@ -31,12 +31,12 @@
 - **Alternatives**: D1/SQLite everywhere (simpler on Cloudflare but weaker BetterAuth support). DynamoDB (poor joins). Prisma (heavier).
 - **Consequences**: Spike at M0.2 to choose Drizzle vs `effect/sql`. Repository port hides choice; add `HEADERS_ENCRYPTION_KEY` for `headers_json` encryption. Migration tool must handle RDS + local Postgres.
 
-## ADR-005 — Frontend data fetching: TanStack Query + typed fetch client
+## ADR-005 — Frontend data fetching + framework: Effect UI (`@effect/ui`) `Query`/`Command` + typed fetch client
 
-- **Decision**: Use `@tanstack/react-query` from M0 with a typed `fetch` client (`src/ui/api/client.ts`). Hooks (`useMonitorList`, `useMonitor(id)`) wrap `useQuery`/`useMutation`; cache keys by `["monitors", id]`; invalidation on mutations.
-- **Reason**: Approved by product owner (2026-09-09). Gives caching, dedup, background refetch, and mutation invalidation out of the box; avoids re-implementing loading/error/skeleton logic per hook. Justified as major dependency with clear UI-state benefit.
-- **Alternatives**: Plain `fetch` only (rejected — would reimplement same caching), SWR, tRPC (tighter coupling to backend).
-- **Consequences**: Add `@tanstack/react-query` + `eslint` rule to forbid direct `fetch` in components — must go via api client. QueryClient provided at `src/ui/queryClient.ts` with defaults (`staleTime: 30s`, `retry: 1`). Test with `QueryClientProvider` wrapper in `test/test-layers`.
+- **Status**: **Superseded** on branch `effect-ui`. Originally "TanStack Query + typed fetch client". React + `@tanstack/react-query` replaced by **Effect UI** (`@effect/ui`, Elm-architecture `Html.component`, snapshot build via pkg.pr.new), which has a built-in query cache + `Command`s. `staleTime: 30s`, single retry semantics preserved. Typed `fetch` client kept (`src/ui/api/client.ts`, `ApiError` now `Schema.TaggedError`).
+- **Decision**: Data via `Query.Service` (`Teams`, `Monitors`, `TeamChecks`, `Session`); mutations via `Command.Service` (`CreateMonitor`, `SignIn`, `SignUp`, `SignOut`, `RetryMonitors`, `RetryTeams`) with `invalidates`/`Query.invalidate`. Components provide their Layers with `Component.provide`. Test with test Layers + `HtmlScene`/`HtmlPlay`/`Story`.
+- **Alternatives (original)**: Plain `fetch`, SWR, tRPC.
+- **Consequences (original)**: `@tanstack/react-query` removed; no `QueryClientProvider`. (Original reason: caching/dedup/invalidation out of the box.)
 
 ## ADR-006 — HTTP framework: Effect HttpApi (preferred), fallback Hono
 

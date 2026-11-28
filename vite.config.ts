@@ -1,5 +1,5 @@
-import react from '@vitejs/plugin-react'
 import { unplugin as stylex } from '@stylexjs/unplugin'
+import { DevToolsVite } from '@effect/ui-devtools/node'
 import { defineConfig } from 'vitest/config'
 
 // The StyleX dev server hook (CSS hot-reload polling interval) keeps the
@@ -13,8 +13,8 @@ const stylexPlugin = (process.env.VITEST === undefined
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Keep StyleX before React to preserve Fast Refresh.
-  plugins: [stylexPlugin, react() as never],
+  // StyleX compile transform, then Effect UI DevTools.
+  plugins: [stylexPlugin, DevToolsVite.plugin() as never],
   server: {
     // Dev API (`npm run dev:api`). Same-origin /api keeps the session cookie.
     proxy: {

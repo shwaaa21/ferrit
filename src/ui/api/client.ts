@@ -1,5 +1,6 @@
+import { Schema } from "effect"
 import type { MonitorStatus } from "../lib/monitorsView.ts"
-import type { TeamOption } from "../components/TeamSwitcher.tsx"
+import type { TeamOption } from "../lib/teams.ts"
 
 export interface ApiMonitor {
   readonly id: string
@@ -40,19 +41,13 @@ export interface DashboardCheckSample {
 
 const MAX_DASHBOARD_SAMPLES = 50
 
-export class ApiError extends Error {
-  readonly status: number
-  readonly tag?: string | undefined
-  readonly field?: string | undefined
-
-  constructor(status: number, message: string, options: { tag?: string | undefined; field?: string | undefined } = {}) {
-    super(message)
-    this.name = "ApiError"
-    this.status = status
-    this.tag = options.tag
-    this.field = options.field
-  }
-}
+/** Typed API failure (Schema-backed so it can cross the Effect boundary). */
+export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
+  status: Schema.Number,
+  message: Schema.String,
+  tag: Schema.optionalKey(Schema.String),
+  field: Schema.optionalKey(Schema.String),
+}) {}
 
 export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
   const status: MonitorStatus = api.paused
@@ -83,32 +78,38 @@ const readError = async (res: Response, fallback: string): Promise<ApiError> => 
   } catch {
     // Keep fallback message when body is not JSON.
   }
-  return new ApiError(res.status, message, { tag, field })
+  return new ApiError({
+    status: res.status,
+    message,
+    ...(tag !== undefined ? { tag } : {}),
+    ...(field !== undefined ? { field } : {}),
+  })
 }
 
 const fetchGuarded = async (url: string, init: RequestInit, fetcher: Fetcher): Promise<Response> => {
   try {
     return await fetcher(url, init)
   } catch {
-    throw new ApiError(0, "Network error: could not reach the server")
+    throw new ApiError({ status: 0, message: "Network error: could not reach the server" })
   }
 }
 
 const readJson = async (res: Response, url: string): Promise<unknown> => {
   const contentType = res.headers.get("content-type") ?? ""
   if (!contentType.includes("application/json") && !contentType.includes("+json")) {
-    throw new ApiError(
-      res.status,
-      `Unexpected response from ${url} (status ${res.status}): expected JSON but got ${contentType || "no content-type"}. Is the API server running?`,
-    )
+    throw new ApiError({
+      status: res.status,
+      message:
+        `Unexpected response from ${url} (status ${res.status}): expected JSON but got ${contentType || "no content-type"}. Is the API server running?`,
+    })
   }
   try {
     return (await res.json()) as unknown
   } catch {
-    throw new ApiError(
-      res.status,
-      `Unexpected response from ${url} (status ${res.status}): body was not valid JSON. Is the API server running?`,
-    )
+    throw new ApiError({
+      status: res.status,
+      message: `Unexpected response from ${url} (status ${res.status}): body was not valid JSON. Is the API server running?`,
+    })
   }
 }
 

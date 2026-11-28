@@ -81,7 +81,8 @@ const toWebRequest = async (req: IncomingMessage, baseUrl: string): Promise<Requ
   const body = raw === undefined || raw.byteLength === 0
     ? undefined
     : raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer
-  return new Request(`${baseUrl}${req.url ?? "/"}`, { method, headers, body })
+  const init: RequestInit = body === undefined ? { method, headers } : { method, headers, body }
+  return new Request(`${baseUrl}${req.url ?? "/"}`, init)
 }
 
 const sendWebResponse = async (res: ServerResponse, response: Response): Promise<void> => {

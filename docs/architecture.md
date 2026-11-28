@@ -1,7 +1,7 @@
 # Ferrit — Architecture
 
 > Status: Proposed — awaiting approval.
-> Effect version: `4.0.0-rc.112` · TypeScript 7.0.2 · React 19.2.8 · Vite 8.2.2
+> Effect version: `4.1.7` · TypeScript 7.0.2 · `@effect/ui` (Effect UI) · Vite 8.2.2
 
 ## 1. Goals
 
@@ -19,7 +19,7 @@ Boundary rules (enforced by `AGENTS.md` and oxlint import restrictions in future
 - `application/` — depends on `domain/` and `effect`; defines service `Tag`s and use-case `Effect`s; no direct DB/HTTP imports.
 - `adapters/` — implements `application/` ports; may import `effect`, `better-auth`, DB client, `fetch`.
 - `infrastructure/` — Alchemy stacks only; not imported by `application/` or `domain/`.
-- `ui/` — React components; call `application/` only via HTTP API (fetch), never direct service import.
+- `ui/` — Effect UI components (`@effect/ui`, Elm architecture; `Html.component`, `Query.Service`, `Command`, `Component.provide`); call `application/` only via HTTP API (fetch `Query`/`Command`s), never direct service import.
 
 ```
 Effect idiom note: Prefer `Effect.fn("Service.method")` for traced use-cases and
@@ -36,7 +36,7 @@ per `repos/effect/LLMS.md` and `ai-docs/src/01_effect/03_services`.
 | BetterAuth | latest (to be pinned on install) | Session + email/password with minimal own crypto; integrates with Postgres. Alternative: Auth.js — see ADR-003. |
 | Alchemy | latest (to be pinned) | IaC that abstracts Cloudflare/AWS; `alchemy.run.ts` entry. |
 | StyleX | 0.19 | Compiled atomic CSS; tokens via `defineVars`, variants via `stylex.create` + `stylex.props`. |
-| React + Vite | 19.2.8 / 8.2.2 | Already scaffolded. |
+| `@effect/ui` + Vite | snapshot (pkg.pr.new) / 8.2.2 | Effect UI, replaces React + TanStack Query (ADR-005 superseded). |
 | DB | Postgres (prod) + SQLite/D1 (local/Cloudflare fallback) | BetterAuth supports Postgres; effect/sql-pg exists. Alternatives in ADR-004. |
 | ORM/Migration | Drizzle OR effect/sql — decision deferred to M0.2 | Both play with Effect; Drizzle has BetterAuth adapter maturity. |
 | Email | Resend (primary) / AWS SES (alt) behind `EmailService` port |  |
@@ -482,7 +482,7 @@ Every data view must handle:
 
 ### 9.5 Data fetching
 
-- `src/ui/api/client.ts` typed `fetch` wrapper (Schema-validated) + TanStack Query hooks: `useMonitorList`, `useMonitor(id)` via `useQuery`, `useCreateMonitor`/`useUpdateMonitor` via `useMutation` with `queryClient.invalidateQueries`. See `docs/decisions.md:ADR-005`.
+- `src/ui/api/client.ts` typed `fetch` wrapper + `@effect/ui` `Query.Service`s (`Teams`, `Monitors`, `TeamChecks`, `Session`) and `Command.Service`s (`CreateMonitor`, `SignIn`, `SignUp`, `SignOut`, `RetryMonitors`, `RetryTeams`) with query invalidation. See `docs/decisions.md:ADR-005`.
 - No business logic in components; mutations invalidate via QueryClient.
 
 ## 10. Alchemy infrastructure plan
@@ -617,7 +617,7 @@ See `docs/spec.md:16` and detail here. Enforcement: TDD §13 + “Definition of 
 - **Validation**: all external input through `Schema.decodeUnknown`; URL allowlist blocks `localhost`/`169.254.169.254`/`metadata.google.internal` in prod to prevent SSRF (alert at M3). Headers validated (allowlist, size ≤4KB, no hop-by-hop); sensitive headers (`authorization`/`cookie`/`x-api-key`) encrypted at rest via `HEADERS_ENCRYPTION_KEY`, never logged, redacted in traces.
 - **Rate limiting**: Auth 10/min/IP (WAF or middleware); monitor creation 50/team cap; team creation 10/user.
 - **Secrets**: `Config.redacted`, Alchemy Secrets Manager on AWS; `.env` gitignored; no secrets in logs (Effect `redacted`).
-- **XSS/CSRF**: React escapes by default; no `dangerouslySetInnerHTML` for user content.
+- **XSS/CSRF**: Effect UI escapes text by default; no raw HTML injection of user content.
 - **Email enumeration**: login error generic; signup returns same shape whether user exists.
 
 ## 14. Observability plan
