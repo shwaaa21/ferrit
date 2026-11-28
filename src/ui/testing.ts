@@ -2,7 +2,7 @@ import { Html, HtmlServer } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import type { Component } from "@effect/ui"
 
-// Render a component to HTML string for tests (Effect UI has no React SSR).
+// Render a component to an HTML string for tests (Effect UI has no React SSR).
 export const renderToString = async (
   component: Component.Any,
   props: unknown,
@@ -17,11 +17,15 @@ export const renderSlotted = async (
   props: unknown,
   slots: (h: Html.H<never>) => Record<string, unknown>,
 ): Promise<string> => {
+  const child = component as never as (
+    h: Html.H<never>,
+    options: { props: unknown; slots: Record<string, unknown> },
+  ) => unknown
   const Wrapper = Html.component({ name: "TestWrapper", model: Schema.Struct({}), message: Schema.Never })
     .make({
       init: () => ({}),
       update: ($) => $.model,
-      view: (h) => (component as any)(h, { props, slots: slots(h as Html.H<never>) }),
+      view: (h) => child(h as Html.H<never>, { props, slots: slots(h as Html.H<never>) }) as never,
     })
   return renderToString(Wrapper, {})
 }
