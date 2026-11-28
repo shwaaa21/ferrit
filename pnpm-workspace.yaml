@@ -1,0 +1,4 @@
+# pnpm reads build-script approvals here (no workspace packages; config only).
+allowBuilds:
+  esbuild: true
+  "@effect/tsgo": true

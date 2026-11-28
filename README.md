@@ -12,13 +12,15 @@ Uptime monitoring app. Frontend is **Effect UI** (`@effect/ui`, Elm-architecture
 - **Framework docs**: `node_modules/@effect/ui/AGENTS.md` (+ Effect-TS/ui
   `LLMS.md`), https://ui.effect.website/
 
+**Package manager: [pnpm](https://pnpm.io)** (`pnpm install`). Only pnpm is used; no npm/bun/deno lockfiles.
+
 ## Scripts
 
-- `npm run dev` — Vite dev server (`/api` proxied to `npm run dev:api`).
-- `npm run dev:api` — API dev server.
-- `npm run build` — `tsc -b && vite build`.
-- `npm test` / `npx vitest run src` — unit tests (`@effect/vitest`).
-- `npm run lint` — Oxlint.
+- `pnpm dev` — Vite dev server (`/api` proxied to `pnpm dev:api`).
+- `pnpm dev:api` — API dev server.
+- `pnpm build` — `tsc -b && vite build`.
+- `pnpm test` / `pnpm vitest run src` — unit tests (`@effect/vitest`).
+- `pnpm lint` — Oxlint.
 
 ## Expanding the Oxlint configuration
 

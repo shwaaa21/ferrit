@@ -50,6 +50,10 @@ Route handlers translate transport input → application commands and typed erro
 - Open follow-ups: UQ-3 (quotas), UQ-4 (branding), UQ-5 (headers allowlist/encryption), UQ-6 (invite flow) — see `docs/spec.md:2`.
 - After re-approval, implement milestone-by-milestone (M0 → M6) in order, updating this file if conventions change.
 
+## Package manager
+
+**pnpm** only. `pnpm install`; `pnpm build`/`test`/`lint`/`dev`. `pnpm-lock.yaml` + `pnpm-workspace.yaml` (`allowBuilds`). No npm/bun/deno lockfiles.
+
 ## References
 
 - Effect: `repos/effect/LLMS.md` and `repos/effect/ai-docs/src/01_effect/**`
