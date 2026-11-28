@@ -14,28 +14,32 @@ export interface TeamSwitcherProps {
 }
 
 const styles = stylex.create({
-  label: {
+  root: {
     display: "flex",
-    alignItems: "center",
-    gap: 8,
-    fontSize: 14,
-    color: tokens.fg,
+    flexDirection: "column",
+    gap: 6,
   },
   caption: {
     fontSize: 12,
+    fontWeight: 500,
     color: tokens.fgMuted,
+    paddingLeft: 12,
+    paddingRight: 12,
+  },
+  select: {
+    width: "100%",
   },
 })
 
 export function TeamSwitcher({ teams, currentTeamId, onChange }: TeamSwitcherProps) {
   return (
-    <label {...stylex.props(styles.label)}>
-      <span {...stylex.props(styles.caption)}>Team</span>
+    <div {...stylex.props(styles.root)}>
+      <span {...stylex.props(styles.caption)}>Current team</span>
       <select
         aria-label="Team"
         value={currentTeamId}
         onChange={(e) => onChange(e.target.value)}
-        {...stylex.props(fieldStyles.select)}
+        {...stylex.props(fieldStyles.select, styles.select)}
       >
         {teams.map((t) => (
           <option key={t.id} value={t.id}>
@@ -43,6 +47,6 @@ export function TeamSwitcher({ teams, currentTeamId, onChange }: TeamSwitcherPro
           </option>
         ))}
       </select>
-    </label>
+    </div>
   )
 }

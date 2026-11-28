@@ -12,7 +12,7 @@ describe("Dashboard", () => {
         checks={[]}
         state="success"
         onRetry={() => {}}
-        onTeamChange={() => {}}
+        searchQuery=""
       />,
     )
     expect(html).toContain("Alpha")
@@ -34,10 +34,47 @@ describe("Dashboard", () => {
         checks={[]}
         state="success"
         onRetry={() => {}}
-        onTeamChange={() => {}}
+        searchQuery=""
       />,
     )
     expect(html).toContain("Alpha site")
     expect(html).not.toContain("Beta site")
+  })
+
+  it("filters monitors by the lifted search query", () => {
+    const html = renderToStaticMarkup(
+      <Dashboard
+        teams={[{ id: "t1", name: "Alpha" }]}
+        currentTeamId="t1"
+        monitors={[
+          { id: "m1", teamId: "t1", name: "Alpha site", url: "https://alpha.example.com", status: "up" },
+          { id: "m2", teamId: "t1", name: "Gamma site", url: "https://gamma.example.com", status: "up" },
+        ]}
+        checks={[]}
+        state="success"
+        onRetry={() => {}}
+        searchQuery="gamma"
+      />,
+    )
+    expect(html).toContain("Gamma site")
+    expect(html).not.toContain("Alpha site")
+  })
+
+  it("renders no app chrome — header, sidebar, and team switcher belong to AppShell", () => {
+    const html = renderToStaticMarkup(
+      <Dashboard
+        teams={[{ id: "t1", name: "Alpha" }]}
+        currentTeamId="t1"
+        monitors={[]}
+        checks={[]}
+        state="success"
+        onRetry={() => {}}
+        searchQuery=""
+      />,
+    )
+    expect(html).not.toContain("<header")
+    expect(html).not.toContain("<aside")
+    expect(html).not.toContain("<select")
+    expect(html).not.toContain('aria-label="Team"')
   })
 })

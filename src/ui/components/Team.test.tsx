@@ -17,7 +17,8 @@ describe("TeamSwitcher", () => {
     )
     expect(html).toContain("Alpha")
     expect(html).toContain("Beta")
-    expect(html).toContain("Team")
+    expect(html).toContain("Current team")
+    expect(html).toContain('aria-label="Team"')
   })
 })
 

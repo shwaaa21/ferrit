@@ -2,8 +2,10 @@ import { useEffect, useState } from "react"
 import * as stylex from "@stylexjs/stylex"
 import { authClient } from "./ui/api/auth-client.ts"
 import { useMonitors, useCreateMonitor, useTeamChecks, useTeams } from "./ui/api/useDashboardData.ts"
+import { AppShell, type AppNavId } from "./ui/components/AppShell.tsx"
 import { AuthPage } from "./ui/components/AuthPage.tsx"
 import { CreateMonitorForm, type CreateMonitorFormValue } from "./ui/components/CreateMonitorForm.tsx"
+import { Card, CardDescription, CardHeader, CardTitle } from "./ui/components/ui/card.tsx"
 import { Dashboard } from "./ui/routes/Dashboard.tsx"
 import { tokens } from "./ui/tokens.stylex.ts"
 
@@ -35,15 +37,11 @@ const styles = stylex.create({
     cursor: "pointer",
   },
   createSection: {
-    marginLeft: "auto",
-    marginRight: "auto",
-    maxWidth: tokens.maxWidth,
-    paddingLeft: 24,
-    paddingRight: 24,
-    paddingBottom: 32,
-  },
-  createInner: {
+    marginTop: 32,
     maxWidth: 384,
+  },
+  placeholder: {
+    maxWidth: 560,
   },
 })
 
@@ -107,8 +105,11 @@ function App() {
 }
 
 function AuthenticatedApp() {
+  const { data: session } = authClient.useSession()
   const { teams, state: teamsState, errorMessage: teamsError, retry: retryTeams } = useTeams()
   const [currentTeamId, setCurrentTeamId] = useState<string | undefined>(undefined)
+  const [nav, setNav] = useState<AppNavId>("monitors")
+  const [query, setQuery] = useState("")
 
   useEffect(() => {
     if (currentTeamId === undefined && teams.length > 0) {
@@ -150,28 +151,64 @@ function AuthenticatedApp() {
     createMonitorMutation.create(input)
   }
 
+  const showMonitors = nav === "overview" || nav === "monitors"
+
   return (
-    <div>
-      <Dashboard
-        teams={teams}
-        currentTeamId={activeTeamId}
-        monitors={monitors}
-        checks={checkSamples}
-        state={monitorsState}
-        errorMessage={monitorsError}
-        onRetry={retryMonitors}
-        onTeamChange={setCurrentTeamId}
-      />
-      <div {...stylex.props(styles.createSection)}>
-        <div {...stylex.props(styles.createInner)}>
-          <CreateMonitorForm
-            pending={createMonitorMutation.pending}
-            error={createMonitorMutation.errorMessage}
-            onSubmit={handleCreate}
+    <AppShell
+      teams={teams}
+      currentTeamId={activeTeamId}
+      onTeamChange={setCurrentTeamId}
+      userName={session?.user?.name}
+      userEmail={session?.user?.email}
+      onSignOut={() => {
+        void authClient.signOut()
+      }}
+      activeNav={nav}
+      onNavChange={setNav}
+      searchQuery={query}
+      onSearchChange={setQuery}
+    >
+      {showMonitors ? (
+        <>
+          <Dashboard
+            teams={teams}
+            currentTeamId={activeTeamId}
+            monitors={monitors}
+            checks={checkSamples}
+            state={monitorsState}
+            errorMessage={monitorsError}
+            onRetry={retryMonitors}
+            searchQuery={query}
           />
-        </div>
-      </div>
-    </div>
+          <div {...stylex.props(styles.createSection)}>
+            <CreateMonitorForm
+              pending={createMonitorMutation.pending}
+              error={createMonitorMutation.errorMessage}
+              onSubmit={handleCreate}
+            />
+          </div>
+        </>
+      ) : null}
+      {nav === "teams" ? (
+        <Card style={styles.placeholder}>
+          <CardHeader>
+            <CardTitle>Team members</CardTitle>
+            <CardDescription>
+              Member invites are an open spec question (UQ-6). This page will list members and roles once the
+              invite flow is decided.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+      {nav === "settings" ? (
+        <Card style={styles.placeholder}>
+          <CardHeader>
+            <CardTitle>Settings</CardTitle>
+            <CardDescription>Team settings will live here. Nothing to configure yet.</CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+    </AppShell>
   )
 }
 
