@@ -10,6 +10,12 @@ export interface AuthEnv {
   readonly baseURL: string
 }
 
+/** Display name for a signup's personal team — prefers the user's name over email. */
+export const personalTeamName = (name: string | null | undefined, email: string): string => {
+  const display = name?.trim() ?? ""
+  return `${display.length > 0 ? display : email}'s team`
+}
+
 /** Creates the BetterAuth instance on our Postgres. Email verification is deferred per spec. */
 export const createAuth = (db: NodePgDatabase<FerritSchema>, env: AuthEnv) =>
   betterAuth({
@@ -19,6 +25,7 @@ export const createAuth = (db: NodePgDatabase<FerritSchema>, env: AuthEnv) =>
     }),
     secret: env.secret,
     baseURL: env.baseURL,
+    trustedOrigins: ["http://localhost:5173", "http://127.0.0.1:5173"],
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
@@ -33,7 +40,7 @@ export const createAuth = (db: NodePgDatabase<FerritSchema>, env: AuthEnv) =>
             try {
               await db.insert(teams).values({
                 id: teamId,
-                name: `${user.email}'s team`,
+                name: personalTeamName(user.name, user.email),
                 ownerId: user.id,
                 createdAt: now,
                 updatedAt: now,

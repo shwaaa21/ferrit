@@ -23,6 +23,7 @@ interface Session {
 interface SignUp {
   readonly res: Response
   readonly session: Session | null
+  readonly name: string
   readonly email: string
 }
 
@@ -43,7 +44,7 @@ const signUp = async (local: string, password = "password123"): Promise<SignUp> 
     body: JSON.stringify({ name: local, email, password }),
   })
   const cookie = sessionCookie(res)
-  return { res, session: cookie === null ? null : { cookie }, email }
+  return { res, session: cookie === null ? null : { cookie }, name: local, email }
 }
 
 const authHeaders = (session: Session): Record<string, string> => ({ cookie: session.cookie })
@@ -62,7 +63,7 @@ describe("BetterAuth cookie sessions", () => {
     const teams = await fetch(`${server.baseUrl}/api/teams`, { headers: authHeaders(session) })
     expect(teams.status).toBe(200)
     const body = (await teams.json()) as Array<{ name: string }>
-    expect(body.map((t) => t.name)).toContain(`${signup.email}'s team`)
+    expect(body.map((t) => t.name)).toContain(`${signup.name}'s team`)
   })
 
   it("rejects duplicate email and keeps sign-in failures generic", async () => {
