@@ -35,3 +35,6 @@ export const validateJourneySettings = (settings: JourneySettings): ReadonlyArra
 /** The secret names a script uses, e.g. {{secret.SHOP_PASSWORD}} → SHOP_PASSWORD. */
 export const secretNamesIn = (script: string): ReadonlyArray<string> =>
   [...new Set([...script.matchAll(/\{\{\s*secret\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)].map((m) => m[1] as string))]
+
+export const isBrowserName = (value: string): value is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(value)
+export const isDevice = (value: string): value is Device => (DEVICES as ReadonlyArray<string>).includes(value)

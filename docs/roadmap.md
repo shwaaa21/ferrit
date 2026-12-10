@@ -40,7 +40,7 @@ Browser journey monitors with plain-English scripts, authored by describing or r
 | J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/journey/`); journey settings schema lands with J3 |
 | J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm journey:run`. Not yet: automatic marketing pop-up closing, network throttling, videos (J5) |
 | J3 Journey monitors | ✅ | `kind: "journey"` monitors in DB and API, background runs claimed per tick, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/journeys/options`; HTTP and journey monitors share status, uptime and the alert hook. Also: one bad monitor no longer stops a tick |
-| J4 UI | ⬜ | Editor with live validation, "Run now", screenshots, history |
+| J4 UI | ✅ | `/journeys/new` with a live-checked script editor and settings; monitor page for HTTP and journeys (Run now, Pause/Resume, Edit, Delete with confirm, latest/selected run step by step with screenshots and evidence, check history); Settings → Secrets; Journey badge in the list |
 | J5 Production runner | ⬜ | Browser worker, concurrency, artefact storage, alerting |
 | J6 Describe it | 🟡 port built | Provider-neutral `LanguageModel` port + `ModelProviders` registry built and tested (ADR-020); next: team AI settings with encrypted keys, first adapter, the authoring agent (ADR-019) |
 | J7 Record it | ⬜ | Click-through recorder, optional AI tidy-up |

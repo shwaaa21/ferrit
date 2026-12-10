@@ -1,4 +1,4 @@
-import { Route } from "@effect/ui"
+import { Route, Router } from "@effect/ui"
 import { Effect, Schema } from "effect"
 
 // Build every URL from these routes with `href`/`print`, never by hand.
@@ -22,12 +22,16 @@ export const AppRoute = Route.union({
   Overview: Route.make("/", { search: monitorListSearch }),
   Monitors: Route.make("/monitors", { search: monitorListSearch }),
   Monitor: Route.make("/monitors/:id", { params: { id: Schema.String } }),
+  NewJourney: Route.make("/journeys/new"),
   Teams: Route.make("/teams"),
   Settings: Route.make("/settings"),
   NotFound: Route.make("/*"),
 })
 
 export type AppRoute = typeof AppRoute.Type
+
+/** The routes with `push` / `replace` navigation commands, for any component. */
+export const AppNavigation = Router.navigable(AppRoute)
 
 /** The routes whose page shows the searchable monitor list. */
 export const MonitorListRoute = AppRoute.subset(["Overview", "Monitors"])

@@ -1,6 +1,6 @@
 # Journey monitors — design
 
-> Status: **In build**, 2026-12-10. J1 (script language), J2 (Playwright runner) and J3 (journey monitors: storage, scheduling, results, secrets, API) are built. Next: J4, the UI.
+> Status: **In build**, 2026-12-10. J1 (script language), J2 (Playwright runner) and J3 (journey monitors: storage, scheduling, results, secrets, API) and J4 (the UI: editor, run now, step results, history, secrets) are built. Next: J5, the production runner.
 > Decision record: ADR-018 in `docs/decisions.md`. Milestones: `docs/roadmap.md` → Journeys.
 
 ## 1. What it is

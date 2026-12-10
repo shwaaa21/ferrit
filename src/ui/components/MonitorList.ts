@@ -5,6 +5,7 @@ import { tokens } from "../tokens.stylex.ts"
 import { Card, CardContent } from "./ui/card.ts"
 import { Button } from "./ui/button.ts"
 import { StatusBadge } from "./StatusBadge.ts"
+import { Badge } from "./ui/badge.ts"
 import type { MonitorStatus, MonitorViewItem } from "../lib/monitorsView.ts"
 
 export type MonitorListState = "loading" | "error" | "success"
@@ -161,6 +162,7 @@ export const MonitorList = <M>(
               : sx(h.a.attr("href", hrefFor(m.id)), styles.rowName, styles.rowLink).children(m.name),
             sx(h.div, styles.rowUrl).children(m.url),
           ),
+          m.kind === "journey" ? Badge(h, "outline").children("Journey") : null,
           StatusBadge(h, m.status),
         )
       ),

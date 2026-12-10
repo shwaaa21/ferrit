@@ -21,9 +21,12 @@ const STALE_TIME = "30 seconds"
 
 export const MonitorStatusSchema = Schema.Literals(["up", "down", "paused", "pending"])
 
+export const MonitorKindSchema = Schema.Literals(["http", "journey"])
+
 export const DashboardMonitorSchema = Schema.Struct({
   id: Schema.String,
   teamId: Schema.String,
+  kind: MonitorKindSchema,
   name: Schema.String,
   url: Schema.String,
   status: MonitorStatusSchema,

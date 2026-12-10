@@ -2,6 +2,8 @@ export type MonitorStatus = "up" | "down" | "paused" | "pending"
 
 export interface MonitorViewItem {
   readonly id: string
+  /** Absent means an HTTP monitor. */
+  readonly kind?: "http" | "journey"
   readonly name: string
   readonly url: string
   readonly status: MonitorStatus

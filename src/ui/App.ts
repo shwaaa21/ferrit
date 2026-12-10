@@ -14,6 +14,8 @@ import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
 import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
 import { MonitorPage } from "./routes/MonitorPage.ts"
+import { NewJourneyPage } from "./routes/NewJourneyPage.ts"
+import { SecretsSettings } from "./components/journey/SecretsSettings.ts"
 import { AppRoute, MonitorStatusFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
 import type { MonitorListState } from "./components/MonitorList.ts"
@@ -28,6 +30,21 @@ const styles = stylex.create({
   retry: { backgroundColor: "transparent", borderWidth: 0, padding: 0, marginTop: 16, fontSize: 14, color: tokens.fg, textDecorationLine: "underline", cursor: "pointer" },
   createSection: { marginTop: 32, maxWidth: 384 },
   placeholder: { maxWidth: 560 },
+  newJourney: {
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    height: 36,
+    paddingLeft: 14,
+    paddingRight: 14,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.accent,
+    color: tokens.accentFg,
+    fontSize: 14,
+    fontWeight: 600,
+    textDecoration: "none",
+    whiteSpace: "nowrap",
+  },
 })
 
 // The root wraps the routes with `navigable` for `push`/`replace`.
@@ -191,12 +208,15 @@ export const AppNoDeps = Html.component({
         PageHeader(h, {
           section: navSection(nav),
           title: navLabel(nav),
-          actions: [SearchBox(h, {
-            label: "Search monitors",
-            placeholder: "Search monitors…",
-            value: route.search.q ?? "",
-            onInput: (query) => AppMessage.RequestedQueryChange({ query }),
-          })],
+          actions: [
+            SearchBox(h, {
+              label: "Search monitors",
+              placeholder: "Search monitors…",
+              value: route.search.q ?? "",
+              onInput: (query) => AppMessage.RequestedQueryChange({ query }),
+            }),
+            sx(h.a.attr("href", AppRoute.NewJourney.href()), styles.newJourney).children("New journey"),
+          ],
         }),
         h.section.children(
           Dashboard(h, {
@@ -243,13 +263,11 @@ export const AppNoDeps = Html.component({
           Overview: (route) => monitorListPage(route),
           Monitors: (route) => monitorListPage(route),
           Monitor: (route) => [
-            PageHeader(h, { section: "Monitors", title: "Monitor" }),
-            MonitorPage(h, {
-              id: route.params.id,
-              monitor: monitors.find((m) => m.id === route.params.id),
-              state: monitorsState,
-              backHref: AppRoute.Monitors.href(),
-            }),
+            MonitorPage(h, { props: { id: route.params.id, teamId: activeTeamId } }),
+          ],
+          NewJourney: () => [
+            PageHeader(h, { section: navSection("monitors"), title: "New journey" }),
+            NewJourneyPage(h, { props: { teamId: activeTeamId } }),
           ],
           Teams: () => [
             PageHeader(h, { section: navSection("teams"), title: navLabel("teams") }),
@@ -264,12 +282,7 @@ export const AppNoDeps = Html.component({
           ],
           Settings: () => [
             PageHeader(h, { section: navSection("settings"), title: navLabel("settings") }),
-            Card(h, styles.placeholder).children(
-              CardHeader(h).children(
-                CardTitle(h).children("Settings"),
-                CardDescription(h).children("Team settings will live here. Nothing to configure yet."),
-              ),
-            ),
+            SecretsSettings(h, { props: { teamId: activeTeamId } }),
           ],
           NotFound: () => [
             PageHeader(h, { section: "Ferrit", title: "Page not found" }),
@@ -302,6 +315,7 @@ const pageTitle = (route: AppRoute): string =>
     Overview: () => "Overview",
     Monitors: () => "Monitors",
     Monitor: () => "Monitor",
+    NewJourney: () => "New journey",
     Teams: () => "Teams",
     Settings: () => "Settings",
     NotFound: () => "Page not found",

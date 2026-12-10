@@ -48,6 +48,7 @@ export const navIdOf = (route: AppRoute): AppNavId | undefined =>
     Overview: () => "overview" as const,
     Monitors: () => "monitors" as const,
     Monitor: () => "monitors" as const,
+    NewJourney: () => "monitors" as const,
     Teams: () => "teams" as const,
     Settings: () => "settings" as const,
     NotFound: () => undefined,

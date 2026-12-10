@@ -13,8 +13,8 @@ const TestLayers = Layer.mergeAll(
   Teams.toLayer(() => Effect.succeed([{ id: "t1", name: "Alpha" }])),
   Monitors.toLayer(() =>
     Effect.succeed([
-      { id: "m1", teamId: "t1", name: "Alpha site", url: "https://alpha.example.com", status: "up" as const },
-      { id: "m2", teamId: "t1", name: "Gamma site", url: "https://gamma.example.com", status: "down" as const },
+      { id: "m1", teamId: "t1", kind: "http" as const, name: "Alpha site", url: "https://alpha.example.com", status: "up" as const },
+      { id: "m2", teamId: "t1", kind: "journey" as const, name: "Gamma site", url: "https://gamma.example.com", status: "down" as const },
     ])
   ),
   TeamChecks.toLayer(() => Effect.succeed([])),
@@ -65,18 +65,29 @@ describe("App", () => {
 
   it("shows a monitor's page under the Monitors nav item", async () => {
     const html = await renderAt("/monitors/m2")
-    expect(html).toContain("Gamma site")
-    expect(html).toContain("https://gamma.example.com")
+    expect(html).toContain("All monitors")
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav="monitors"|<a[^>]*data-nav="monitors"[^>]*aria-current="page"/)
   })
 
-  it("says when a monitor isn't in the current team", async () => {
-    expect(await renderAt("/monitors/nope")).toContain("exist in the current team")
+  it("marks journey monitors in the list and links to a new journey", async () => {
+    const html = await renderAt("/monitors")
+    expect(html).toContain(">Journey<")
+    expect(html).toContain('href="/journeys/new"')
   })
 
-  it("shows the Teams and Settings pages at their paths", async () => {
+  it("shows the new-journey page with a starter script", async () => {
+    const html = await renderAt("/journeys/new")
+    expect(html).toContain("New journey")
+    expect(html).toContain('aria-label="Journey script"')
+    expect(html).toContain("Go to https://shop.example.com")
+    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav="monitors"|<a[^>]*data-nav="monitors"[^>]*aria-current="page"/)
+  })
+
+  it("shows the Teams page and the secrets section of Settings", async () => {
     expect(await renderAt("/teams")).toContain("Team members")
-    expect(await renderAt("/settings")).toContain("Nothing to configure yet")
+    const settings = await renderAt("/settings")
+    expect(settings).toContain("Secrets")
+    expect(settings).toContain("{{secret.NAME}}")
   })
 
   it("shows a not-found page for unknown paths", async () => {

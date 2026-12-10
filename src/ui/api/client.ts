@@ -5,6 +5,7 @@ import type { TeamOption } from "../lib/teams.ts"
 export interface ApiMonitor {
   readonly id: string
   readonly teamId: string
+  readonly kind?: "http" | "journey" | undefined
   readonly name: string
   readonly url: string
   readonly paused: boolean
@@ -14,6 +15,7 @@ export interface ApiMonitor {
 export interface DashboardMonitorView {
   readonly id: string
   readonly teamId: string
+  readonly kind: "http" | "journey"
   readonly name: string
   readonly url: string
   readonly status: MonitorStatus
@@ -42,11 +44,16 @@ export interface DashboardCheckSample {
 const MAX_DASHBOARD_SAMPLES = 50
 
 /** Typed API failure (Schema-backed so it can cross the Effect boundary). */
+export const ApiIssue = Schema.Struct({ line: Schema.Number, severity: Schema.String, message: Schema.String })
+export type ApiIssue = typeof ApiIssue.Type
+
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
   status: Schema.Number,
   message: Schema.String,
   tag: Schema.optionalKey(Schema.String),
   field: Schema.optionalKey(Schema.String),
+  /** Line-numbered script problems, when the server rejected a journey script. */
+  issues: Schema.optionalKey(Schema.Array(ApiIssue)),
 }) {}
 
 export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
@@ -55,7 +62,7 @@ export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
     : api.lastStatus === "up" || api.lastStatus === "down"
       ? api.lastStatus
       : "pending"
-  return { id: api.id, teamId: api.teamId, name: api.name, url: api.url, status }
+  return { id: api.id, teamId: api.teamId, kind: api.kind === "journey" ? "journey" : "http", name: api.name, url: api.url, status }
 }
 
 type Fetcher = typeof fetch
@@ -63,9 +70,15 @@ type Fetcher = typeof fetch
 const readError = async (res: Response, fallback: string): Promise<ApiError> => {
   let tag: string | undefined
   let field: string | undefined
+  let issues: Array<ApiIssue> | undefined
   let message = fallback
   try {
-    const body = (await res.json()) as { tag?: unknown; field?: unknown; message?: unknown }
+    const body = (await res.json()) as { tag?: unknown; field?: unknown; message?: unknown; issues?: unknown }
+    if (Array.isArray(body.issues)) {
+      issues = body.issues.filter((i): i is ApiIssue =>
+        typeof i === "object" && i !== null && typeof (i as ApiIssue).line === "number" && typeof (i as ApiIssue).message === "string"
+      ).map((i) => ({ line: i.line, severity: String(i.severity), message: i.message }))
+    }
     if (typeof body.tag === "string") {
       tag = body.tag
     }
@@ -83,6 +96,7 @@ const readError = async (res: Response, fallback: string): Promise<ApiError> => 
     message,
     ...(tag !== undefined ? { tag } : {}),
     ...(field !== undefined ? { field } : {}),
+    ...(issues !== undefined ? { issues } : {}),
   })
 }
 
@@ -111,6 +125,28 @@ const readJson = async (res: Response, url: string): Promise<unknown> => {
       message: `Unexpected response from ${url} (status ${res.status}): body was not valid JSON. Is the API server running?`,
     })
   }
+}
+
+/** Sends a JSON request (or none) and returns the JSON reply, or undefined for an empty one. Throws ApiError. */
+export const sendJson = async (
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  url: string,
+  body: unknown,
+  fallback: string,
+  fetcher: Fetcher = fetch,
+): Promise<unknown> => {
+  const res = await fetchGuarded(
+    url,
+    {
+      method,
+      credentials: "include",
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    },
+    fetcher,
+  )
+  if (!res.ok) throw await readError(res, fallback)
+  if (res.status === 204) return undefined
+  return readJson(res, url)
 }
 
 const getJson = async (url: string, fetcher: Fetcher, fallback: string): Promise<unknown> => {

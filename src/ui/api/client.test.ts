@@ -20,7 +20,7 @@ describe("toMonitorViewItem", () => {
   it("maps paused monitors to paused regardless of lastStatus", () => {
     expect(
       toMonitorViewItem({ id: "m1", teamId: "t1", name: "Shop", url: "https://a.example.com", paused: true, lastStatus: "up" }),
-    ).toEqual({ id: "m1", teamId: "t1", name: "Shop", url: "https://a.example.com", status: "paused" })
+    ).toEqual({ id: "m1", teamId: "t1", kind: "http", name: "Shop", url: "https://a.example.com", status: "paused" })
   })
 
   it("maps lastStatus up/down, defaults to pending", () => {
@@ -80,7 +80,7 @@ describe("fetchMonitors", () => {
     )
     const monitors = await fetchMonitors("t1", fetcher as unknown as typeof fetch)
     expect(fetcher).toHaveBeenCalledWith("/api/teams/t1/monitors", expect.objectContaining({ credentials: "include" }))
-    expect(monitors).toEqual([{ id: "m1", teamId: "t1", name: "Shop", url: "https://shop.example.com", status: "up" }])
+    expect(monitors).toEqual([{ id: "m1", teamId: "t1", kind: "http", name: "Shop", url: "https://shop.example.com", status: "up" }])
   })
 
   it("encodes teamId in the URL", async () => {

@@ -40,11 +40,16 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   `{{secret.NAME}}` are encrypted at rest and write-only
   (`PUT /api/teams/:id/secrets/:NAME`). Journeys can't reach private or
   loopback addresses unless `JOURNEYS_ALLOW_PRIVATE_NETWORK=1` (local dev).
+- **Journey screens:** **New journey** (plain-English script editor that checks
+  each line as you type, plus browser, device and schedule), a monitor page for
+  both kinds (status, Run now, Pause/Resume, Edit, Delete; the latest or any
+  earlier run step by step with notes, failures and screenshots; check history),
+  and **Settings → Secrets** (names listed, values write-only).
 - **Dashboard:** status badges, search, status filter and paging (all kept in the
   URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Journey
-  monitors appear in the list; their editor and results pages come next (J4).
+  monitors are marked in the list.
 
-**Not yet:** journey screens in the UI (editor, run now, step results — J4), alert emails (the rules exist and are tested, but nothing triggers or
+**Not yet:** AI authoring, recording and fix suggestions (J6–J9), editing HTTP monitors in the UI, alert emails (the rules exist and are tested, but nothing triggers or
 sends them), a monitor detail page with check history, a "check now" button in the
 UI, the 30-day cleanup of old results, and any deployed scheduler: checks run only
 while the local API is running. See the Status table in `docs/roadmap.md`.
