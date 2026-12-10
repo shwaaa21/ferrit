@@ -1,8 +1,9 @@
 # Ferrit — Effect UI + TypeScript + Vite
 
 Uptime monitoring app. Frontend is **Effect UI** (`@effect/ui`, Elm-architecture
-`Html.component`s on Effect), not React. Backend is Effect `HttpApi`. See
-`AGENTS.md` and `docs/`.
+`Html.component`s on Effect), not React. Backend is Effect services behind a small
+`node:http` router (`src/adapters/http/server.ts`), with Drizzle on Postgres and
+BetterAuth. See `AGENTS.md` and `docs/`.
 
 - **UI**: `@effect/ui`, `@effect/ui-kit`, `@effect/ui-devtools`, StyleX,
   BetterAuth (vanilla client). Data via `Query.Service`, mutations via
@@ -17,6 +18,30 @@ Uptime monitoring app. Frontend is **Effect UI** (`@effect/ui`, Elm-architecture
 **Pinned dependencies:** every package is an exact version, and the Effect UI
 snapshots (`@effect/ui`, `@effect/ui-kit`, `@effect/ui-devtools`) are pinned to
 one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
+
+## What works today
+
+- **Accounts and teams:** sign up / log in (BetterAuth cookie sessions); each user
+  gets a personal team; a team switcher in the sidebar.
+- **HTTP monitors:** create, list, edit, pause and delete through the API (UI: create
+  only so far), up to 50 per team, with optional custom request headers.
+- **Real checks:** while `pnpm dev:api` runs, a background ticker checks every due
+  monitor each minute (or `TICKER_INTERVAL_MS`). Each check is a `GET` with a
+  timeout, one retry on network errors, at most one redirect, your headers, and a
+  block on private/metadata addresses. Results are stored, the monitor's status
+  updates, and the next check is scheduled from its interval.
+  `POST /api/monitors/:id/check` runs one immediately.
+- **Dashboard:** status badges, search, status filter and paging (all kept in the
+  URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline.
+
+**Not yet:** alert emails (the rules exist and are tested, but nothing triggers or
+sends them), a monitor detail page with check history, a "check now" button in the
+UI, the 30-day cleanup of old results, and any deployed scheduler: checks run only
+while the local API is running. See the Status table in `docs/roadmap.md`.
+
+To watch a check happen: `pnpm db:up && pnpm db:migrate`, start `pnpm dev:api` and
+`pnpm dev`, sign up, and add a monitor with a 1-minute interval. Its badge turns Up
+or Down within a minute or two.
 
 ## Local setup
 
