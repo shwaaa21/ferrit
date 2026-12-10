@@ -121,7 +121,7 @@ const styles = stylex.create({
   userName: { fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" },
   userEmail: { fontSize: 12, color: tokens.fgMuted, overflow: "hidden", textOverflow: "ellipsis" },
 
-  // The round handle on the sidebar's edge, as in CartShark; its chevron turns over.
+  // A round handle on the sidebar's edge; its chevron turns over when collapsed.
   handle: {
     display: { default: "inline-flex", [NARROW]: "none" },
     position: "absolute", top: 22, right: -13, zIndex: 1,
