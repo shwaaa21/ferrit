@@ -32,6 +32,11 @@ export const tokens = stylex.defineVars({
     "@media (prefers-color-scheme: dark)": "hsl(25 100% 62%)",
   },
   accentFg: "hsl(0 0% 100%)",
+  // A deeper orange for fills behind text (buttons, badges), so white text
+  // reaches 4.5:1 contrast (4.7:1); hover goes deeper still. The brand orange
+  // above stays for the logo, focus outlines and other non-text accents.
+  accentSolid: "hsl(19 100% 41%)",
+  accentSolidHover: "hsl(19 100% 36%)",
   statusUp: "hsl(160 84% 39%)",
   statusDown: "hsl(0 84% 60%)",
   statusPaused: "hsl(240 5% 65%)",

@@ -57,7 +57,7 @@ const styles = stylex.create({
     paddingLeft: 14,
     paddingRight: 14,
     borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.accent,
+    backgroundColor: { default: tokens.accentSolid, ":hover": tokens.accentSolidHover },
     color: tokens.accentFg,
     fontSize: "0.875rem",
     fontWeight: 600,

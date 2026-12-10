@@ -20,7 +20,7 @@ const styles = stylex.create({
     fontWeight: 500,
     fontFamily: tokens.fontSans,
   },
-  default: { backgroundColor: tokens.accent, color: "#fff" },
+  default: { backgroundColor: tokens.accentSolid, color: tokens.accentFg },
   up: { backgroundColor: tokens.statusUp, color: "#fff" },
   down: { backgroundColor: tokens.statusDown, color: "#fff" },
   paused: { borderColor: tokens.border, backgroundColor: tokens.bgSubtle, color: tokens.fgMuted },

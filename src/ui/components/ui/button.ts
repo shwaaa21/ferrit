@@ -33,10 +33,9 @@ const styles = stylex.create({
     },
   },
   default: {
-    backgroundColor: tokens.accent,
+    backgroundColor: { default: tokens.accentSolid, ":hover": tokens.accentSolidHover },
     color: tokens.accentFg,
     boxShadow: tokens.shadowSm,
-    ":hover": { opacity: 0.9 },
   },
   outline: {
     borderColor: tokens.border,
