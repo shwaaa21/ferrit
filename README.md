@@ -34,6 +34,31 @@ pnpm dev               # UI on http://localhost:5173 (proxies /api to :3000)
 Sign up in the UI with any email: accounts live only in the local database.
 `pnpm db:reset` wipes the data volume; run `pnpm db:migrate` again afterwards.
 
+### Using LazyDocker
+
+[LazyDocker](https://github.com/jesseduffield/lazydocker) is a terminal UI for
+the same Compose project (`brew install lazydocker`). Run it from the repo
+root so it picks up `docker-compose.yml`:
+
+```sh
+lazydocker
+```
+
+The `db` service appears in the **Services** panel (press `2` to focus it).
+With it selected:
+
+| Key | Action |
+| --- | --- |
+| `m` | Follow the Postgres logs (connections, migration errors) |
+| `[` / `]` | Switch the main panel's tabs (logs, stats, env, config, top) |
+| `E` | Shell into the container; then `psql -U ferrit ferrit` (or `ferrit_test`) |
+| `r` / `s` | Restart / stop the database |
+| `U` / `D` | Bring the whole project up / down (same as `pnpm db:up` / `pnpm db:down`; data is kept) |
+
+The bottom bar lists the keys for whichever panel is focused. LazyDocker's
+up/down don't run migrations or wipe data: after a fresh volume, still run
+`pnpm db:migrate`, and use `pnpm db:reset` to start from an empty database.
+
 ## Scripts
 
 - `pnpm dev` — Vite dev server (`/api` proxied to `pnpm dev:api`).

@@ -595,6 +595,9 @@ pnpm test                   # unit tests (no Docker needed)
 pnpm test:integration       # Postgres + HTTP/BetterAuth tests on TEST_DATABASE_URL
 ```
 
+To watch or manage the container interactively, run `lazydocker` from the repo
+root (README → Using LazyDocker).
+
 Local Postgres has no TLS, so local URLs carry `sslmode=disable`; any other
 URL connects with TLS (RDS), see `poolConfig` in `adapters/persistence/drizzle/Db.ts`.
 
