@@ -48,6 +48,7 @@ export const navIdOf = (route: AppRoute): AppNavId | undefined =>
     Overview: () => "overview" as const,
     Monitors: () => "monitors" as const,
     Monitor: () => "monitors" as const,
+    NewMonitor: () => "monitors" as const,
     NewJourney: () => "monitors" as const,
     Teams: () => "teams" as const,
     Settings: () => "settings" as const,
@@ -87,7 +88,6 @@ const styles = stylex.create({
   brand: { display: "flex", alignItems: "center", gap: 10, height: 44, paddingLeft: 6, marginBottom: 12, flexShrink: 0 },
   logo: { display: "flex", alignItems: "center", justifyContent: "center", height: 32, width: 32, flexShrink: 0, borderRadius: tokens.radiusSm, backgroundColor: tokens.accent, color: tokens.accentFg },
   brandName: { fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em", whiteSpace: "nowrap" },
-  brandTag: { marginLeft: "auto", paddingTop: 2, paddingBottom: 2, paddingLeft: 8, paddingRight: 8, borderRadius: 999, backgroundColor: tokens.bgSubtle, color: tokens.fgMuted, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" },
   closeButton: { display: { default: "none", [NARROW]: "inline-flex" } },
 
   // Text that slides out of view with the edge, rather than snapping away.
@@ -285,7 +285,6 @@ export const AppShell = Html.component({
         sx(h.div, styles.brand).children(
           logo,
           sx(h.span, styles.brandName, styles.fadeText, animate && styles.animated, collapsed && styles.fadeTextHidden).children("Ferrit"),
-          sx(h.span, styles.brandTag, animate && styles.animated, collapsed && styles.fadeTextHidden).children("Uptime"),
           sx(
             h.button.attr("type", "button").attr("aria-label", "Close menu").on("click", AppShellMessage.ClickedCloseMenu()),
             styles.iconButton,

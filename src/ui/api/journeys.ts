@@ -114,6 +114,7 @@ export const createJourneyMonitor = async (teamId: string, input: NewJourneyInpu
 
 export interface MonitorPatch {
   readonly name?: string
+  readonly url?: string
   readonly script?: string
   readonly intervalMinutes?: number
   readonly journeySettings?: JourneySettingsView

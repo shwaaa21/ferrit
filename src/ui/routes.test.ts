@@ -23,7 +23,21 @@ describe("AppRoute", () => {
     const route = Option.getOrThrow(AppRoute.parse("/monitors?q=shop&status=down&page=abc"))
     expect(route._tag).toBe("Monitors")
     if (route._tag !== "Monitors") return
-    expect(route.search).toEqual({ q: "shop", status: "down", page: 1 })
+    expect(route.search).toEqual({ q: "shop", status: "down", page: 1, kind: "all" })
+  })
+
+  it("reads /monitors/new as the new HTTP monitor page, not a monitor called new", () => {
+    expect(tagOf("/monitors/new")).toBe("NewMonitor")
+    expect(tagOf("/auto-tests/new")).toBe("NewJourney")
+  })
+
+  it("reads page tabs from the URL, defaulting to the first", () => {
+    const monitor = Option.getOrThrow(AppRoute.parse("/monitors/m1?tab=runs&check=c9"))
+    expect(monitor._tag === "Monitor" && monitor.search).toEqual({ tab: "runs", check: "c9" })
+    const fallback = Option.getOrThrow(AppRoute.parse("/monitors/m1?tab=nonsense"))
+    expect(fallback._tag === "Monitor" && fallback.search).toEqual({ tab: "overview" })
+    expect(AppRoute.print(AppRoute.Monitor({ params: { id: "m1" }, search: { tab: "overview" } }))).toBe("/monitors/m1")
+    expect(AppRoute.print(AppRoute.Settings({ search: { tab: "runner" } }))).toBe("/settings?tab=runner")
   })
 
   it("leaves defaults out of printed URLs", () => {

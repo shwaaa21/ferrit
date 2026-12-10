@@ -40,16 +40,19 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   `{{secret.NAME}}` are encrypted at rest and write-only
   (`PUT /api/teams/:id/secrets/:NAME`). Journeys can't reach private or
   loopback addresses unless `JOURNEYS_ALLOW_PRIVATE_NETWORK=1` (local dev).
-- **Journey screens:** **New journey** (plain-English script editor that checks
-  each line as you type, plus browser, device and schedule), a monitor page for
-  both kinds (status, Run now, Pause/Resume, Edit, Delete; the latest or any
-  earlier run step by step with notes, failures and screenshots; check history),
-  and **Settings → Secrets** (names listed, values write-only).
+- **Screens, in tabs:** every page that has more than one section uses horizontal
+  tabs kept in the URL (`?tab=…`), so a tab can be linked to and Back works.
+  - **Monitors:** All · Auto tests · HTTP, with **New auto test** and **New HTTP monitor**.
+  - **Monitor page:** Overview · Runs (Checks for HTTP) · Script (auto tests) · Settings,
+    with Run now in the header; a chosen run is in the URL too (`?tab=runs&check=…`).
+    HTTP monitors can be renamed and have their URL and schedule changed.
+  - **New auto test:** Script · Settings, with the script checked as you type.
+  - **Settings:** Secrets · Test runner.
 - **Dashboard:** status badges, search, status filter and paging (all kept in the
   URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Journey
   monitors are marked in the list.
 
-**Not yet:** AI authoring, recording and fix suggestions (J6–J9), editing HTTP monitors in the UI, alert emails (the rules exist and are tested, but nothing triggers or
+**Not yet:** AI authoring, recording and fix suggestions (J6–J9), alert emails (the rules exist and are tested, but nothing triggers or
 sends them), a monitor detail page with check history, a "check now" button in the
 UI, the 30-day cleanup of old results, and any deployed scheduler: checks run only
 while the local API is running. See the Status table in `docs/roadmap.md`.

@@ -22,7 +22,8 @@ const ink = {
 } as const
 
 const FEATURES = [
-  { icon: "Zap" as const, title: "Checks every minute", body: "1–60 minute intervals with redirect and timeout handling." },
+  { icon: "Zap" as const, title: "Checks every minute", body: "Uptime checks on 1–60 minute intervals with redirect and timeout handling." },
+  { icon: "Activity" as const, title: "Auto tests", body: "Describe what a customer does in plain English; Ferrit runs it in a real browser and tells you which step broke." },
   { icon: "Bell" as const, title: "Down and recovery alerts", body: "Email alerts the moment a monitor fails — and when it recovers." },
   { icon: "Users" as const, title: "Built for teams", body: "Share monitors across your team with role-based access." },
   { icon: "ShieldCheck" as const, title: "Safe by default", body: "SSRF protection and credential-free URL checks on every request." },
@@ -148,10 +149,10 @@ const AuthPageBase = Html.component({
           sx(h.span, styles.logoName).children("Ferrit"),
         ),
         h.div.children(
-          sx(h.p, styles.eyebrow).children("Uptime monitoring"),
-          sx(h.h1, styles.headline).children("Know the minute your site goes down."),
+          sx(h.p, styles.eyebrow).children("Website monitoring"),
+          sx(h.h1, styles.headline).children("Know the minute your site, or a key user flow, breaks."),
           sx(h.p, styles.subhead).children(
-            "Ferrit watches your sites around the clock and alerts your team before customers notice — setup takes less than a minute.",
+            "Ferrit checks your sites and runs auto tests of your key flows in a real browser around the clock, and tells your team what broke before customers notice.",
           ),
         ),
         sx(h.ul, styles.features).children(

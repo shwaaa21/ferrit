@@ -11,26 +11,26 @@ const options = { enabled: true, browsers: ["chromium", "webkit"] as const, devi
 describe("NewJourneyPage", () => {
   story("starts with a working starter script", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1" })
+      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1", tab: "script" })
       s.loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] })
       assert.strictEqual(s.model.script, STARTER_SCRIPT)
     }))
 
   story("asks for a name, and for script problems to be fixed, before saving", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1" })
+      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1", tab: "script" })
       s.loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] })
       s.send(NewJourneyMessage.SubmittedJourney())
-      assert.strictEqual(s.model.error, "Give the journey a name (up to 80 characters).")
+      assert.strictEqual(s.model.error, "Give the auto test a name (up to 80 characters).")
       s.send(NewJourneyMessage.UpdatedName({ value: "Checkout" }))
       s.send(NewJourneyMessage.UpdatedScript({ value: 'Go to https://shop.example.com\nClik "Pay"' }))
       s.send(NewJourneyMessage.SubmittedJourney())
-      assert.strictEqual(s.model.error, "Fix the script problems listed under the editor first.")
+      assert.strictEqual(s.model.error, "Fix the problems on the Script tab first.")
     }))
 
   story("saves the journey with its settings, and shows the server's problems if it refuses", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1" })
+      const s = yield* Story.make(NewJourneyPageNoDeps, { teamId: "t1", tab: "script" })
       s.loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] })
       s.send(NewJourneyMessage.UpdatedName({ value: " Checkout " }))
       s.send(NewJourneyMessage.SelectedBrowser({ value: "webkit" }))

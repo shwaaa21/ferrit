@@ -16,7 +16,9 @@ import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
 import { MonitorPage } from "./routes/MonitorPage.ts"
 import { NewJourneyPage } from "./routes/NewJourneyPage.ts"
 import { SecretsSettings } from "./components/journey/SecretsSettings.ts"
-import { AppRoute, MonitorStatusFilter, type MonitorListRoute } from "./routes.ts"
+import { RunnerSettings } from "./components/journey/RunnerSettings.ts"
+import { PageTabs } from "./components/ui/tabs.ts"
+import { AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
 import type { MonitorListState } from "./components/MonitorList.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
@@ -28,8 +30,25 @@ const styles = stylex.create({
   muted: { margin: 0, fontSize: 14, color: tokens.fgMuted },
   error: { margin: 0, fontSize: 14, color: tokens.statusDown },
   retry: { backgroundColor: "transparent", borderWidth: 0, padding: 0, marginTop: 16, fontSize: 14, color: tokens.fg, textDecorationLine: "underline", cursor: "pointer" },
-  createSection: { marginTop: 32, maxWidth: 384 },
+  createSection: { maxWidth: 480 },
   placeholder: { maxWidth: 560 },
+  secondaryLink: {
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    height: 36,
+    paddingLeft: 14,
+    paddingRight: 14,
+    borderRadius: tokens.radiusSm,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.border,
+    color: tokens.fg,
+    fontSize: 14,
+    fontWeight: 500,
+    textDecoration: "none",
+    whiteSpace: "nowrap",
+  },
   newJourney: {
     flexShrink: 0,
     display: "inline-flex",
@@ -215,8 +234,19 @@ export const AppNoDeps = Html.component({
               value: route.search.q ?? "",
               onInput: (query) => AppMessage.RequestedQueryChange({ query }),
             }),
-            sx(h.a.attr("href", AppRoute.NewJourney.href()), styles.newJourney).children("New journey"),
+            sx(h.a.attr("href", AppRoute.NewMonitor.href()), styles.secondaryLink).children("New HTTP monitor"),
+            sx(h.a.attr("href", AppRoute.NewJourney.href({ search: { tab: "script" } })), styles.newJourney).children("New auto test"),
           ],
+        }),
+        PageTabs(h, {
+          label: "Monitor kinds",
+          active: route.search.kind,
+          tabs: ([["all", "All"], ["journey", "Auto tests"], ["http", "HTTP"]] as const).map(([kind, label]) => ({
+            id: kind,
+            label,
+            href: listHref(route, kind),
+            badge: String(kind === "all" ? teamMonitors.length : teamMonitors.filter((m) => m.kind === kind).length),
+          })),
         }),
         h.section.children(
           Dashboard(h, {
@@ -230,6 +260,7 @@ export const AppNoDeps = Html.component({
               query: route.search.q ?? "",
               status: route.search.status,
               page: route.search.page,
+              kind: route.search.kind,
             },
             onEmit: {
               RequestedRetry: () => AppMessage.RequestedRetryMonitors(),
@@ -237,11 +268,15 @@ export const AppNoDeps = Html.component({
               RequestedPage: ({ page }) => AppMessage.RequestedPage({ page }),
             },
           }),
-          sx(h.div, styles.createSection).children(
-            CreateMonitorForm(h, { props: { teamId: activeTeamId } }),
-          ),
         ),
       ]
+    }
+
+    const teamMonitors = monitors.filter((m) => m.teamId === activeTeamId)
+    /** The same list with another kind tab: keeps the search and filter, back to page 1. */
+    const listHref = (route: MonitorListRoute, kind: MonitorKindFilter): string => {
+      const search = { ...route.search, kind, page: 1 }
+      return route._tag === "Overview" ? AppRoute.Overview.href({ search }) : AppRoute.Monitors.href({ search })
     }
 
     return AppShell(h, {
@@ -263,11 +298,22 @@ export const AppNoDeps = Html.component({
           Overview: (route) => monitorListPage(route),
           Monitors: (route) => monitorListPage(route),
           Monitor: (route) => [
-            MonitorPage(h, { props: { id: route.params.id, teamId: activeTeamId } }),
+            MonitorPage(h, {
+              props: {
+                id: route.params.id,
+                teamId: activeTeamId,
+                tab: route.search.tab,
+                ...(route.search.check === undefined ? {} : { checkId: route.search.check }),
+              },
+            }),
           ],
-          NewJourney: () => [
-            PageHeader(h, { section: navSection("monitors"), title: "New journey" }),
-            NewJourneyPage(h, { props: { teamId: activeTeamId } }),
+          NewMonitor: () => [
+            PageHeader(h, { section: navSection("monitors"), title: "New HTTP monitor" }),
+            sx(h.div, styles.createSection).children(CreateMonitorForm(h, { props: { teamId: activeTeamId } })),
+          ],
+          NewJourney: (route) => [
+            PageHeader(h, { section: navSection("monitors"), title: "New auto test" }),
+            NewJourneyPage(h, { props: { teamId: activeTeamId, tab: route.search.tab } }),
           ],
           Teams: () => [
             PageHeader(h, { section: navSection("teams"), title: navLabel("teams") }),
@@ -280,9 +326,19 @@ export const AppNoDeps = Html.component({
               ),
             ),
           ],
-          Settings: () => [
+          Settings: (route) => [
             PageHeader(h, { section: navSection("settings"), title: navLabel("settings") }),
-            SecretsSettings(h, { props: { teamId: activeTeamId } }),
+            PageTabs(h, {
+              label: "Settings sections",
+              active: route.search.tab,
+              tabs: [
+                { id: "secrets", label: "Secrets", href: AppRoute.Settings.href({ search: { tab: "secrets" } }) },
+                { id: "runner", label: "Test runner", href: AppRoute.Settings.href({ search: { tab: "runner" } }) },
+              ],
+            }),
+            route.search.tab === "runner"
+              ? RunnerSettings(h, { props: {} })
+              : SecretsSettings(h, { props: { teamId: activeTeamId } }),
           ],
           NotFound: () => [
             PageHeader(h, { section: "Ferrit", title: "Page not found" }),
@@ -315,7 +371,8 @@ const pageTitle = (route: AppRoute): string =>
     Overview: () => "Overview",
     Monitors: () => "Monitors",
     Monitor: () => "Monitor",
-    NewJourney: () => "New journey",
+    NewMonitor: () => "New HTTP monitor",
+    NewJourney: () => "New auto test",
     Teams: () => "Teams",
     Settings: () => "Settings",
     NotFound: () => "Page not found",

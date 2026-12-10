@@ -37,7 +37,7 @@ const MARKS = { passed: "✓", failed: "✗", skipped: "–" } as const
 
 export const JourneyRunView = <M>(h: Html.H<M>, run: JourneyRun) => {
   const { result } = run
-  return sx(h.div.attr("aria-label", "Journey run"), styles.wrap).children(
+  return sx(h.div.attr("aria-label", "Auto test run"), styles.wrap).children(
     sx(h.div, styles.summary).children(
       Badge(h, result.status === "passed" ? "up" : "down").children(result.status === "passed" ? "Passed" : "Failed"),
       h.span.children(`in ${seconds(result.durationMs)}`),

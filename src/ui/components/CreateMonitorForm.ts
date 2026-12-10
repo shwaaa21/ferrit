@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card.ts"
 import { Button } from "./ui/button.ts"
 import { createMonitor } from "../api/client.ts"
 import { Monitors, TeamChecks, toApiError } from "../api/queries.ts"
+import { AppNavigation } from "../routes.ts"
 
 export const VALID_INTERVALS: ReadonlyArray<number> = [1, 5, 15, 30, 60]
 
@@ -71,7 +72,7 @@ export const CreateMonitorFormMessage = UiSchema.TaggedEnum({
     url: Schema.String,
     intervalMinutes: Schema.String,
   },
-  SucceededCreateMonitor: {},
+  SucceededCreateMonitor: { id: Schema.String },
   FailedCreateMonitor: {},
 })
 
@@ -93,16 +94,14 @@ export class CreateMonitor extends Command.Service<CreateMonitor>()("CreateMonit
 }) {
   static readonly layer = this.toLayer(({ teamId, name, url, intervalMinutes }) =>
     Effect.gen(function*() {
-      const ok = yield* Effect.tryPromise({
-        try: async () => {
-          await createMonitor(teamId, { name, url, intervalMinutes })
-        },
+      const created = yield* Effect.tryPromise({
+        try: () => createMonitor(teamId, { name, url, intervalMinutes }),
         catch: (cause) => toApiError(cause, "Failed to create monitor"),
-      }).pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }))
-      if (ok) {
+      }).pipe(Effect.match({ onSuccess: (monitor) => monitor.id, onFailure: () => undefined }))
+      if (created !== undefined) {
         yield* Monitors.invalidate({ teamId })
         yield* TeamChecks.invalidate()
-        return CreateMonitorFormMessage.SucceededCreateMonitor()
+        return CreateMonitorFormMessage.SucceededCreateMonitor({ id: created })
       }
       return CreateMonitorFormMessage.FailedCreateMonitor()
     })
@@ -135,7 +134,9 @@ export const CreateMonitorFormNoDeps = Html.component({
         }),
       )
     },
-    SucceededCreateMonitor: ($) => $.evolve({ error: null }),
+    // The new monitor's page, where its first check can be run.
+    SucceededCreateMonitor: ($, { id }) =>
+      $.evolve({ error: null }).run(AppNavigation.Monitor.push({ params: { id }, search: { tab: "overview" } }).pipe(Command.asNoop)),
     FailedCreateMonitor: ($) => $.evolve({ error: "Failed to create monitor" }),
   },
   view: (h, model) => {

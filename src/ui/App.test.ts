@@ -38,7 +38,7 @@ describe("App", () => {
     expect(html).toContain("Ferrit")
     expect(html).toContain("Alpha")
     expect(html).toContain("Ada")
-    expect(html).toContain("Create monitor")
+    expect(html).toContain("New HTTP monitor")
     expect(html).toContain('aria-label="Breadcrumb"')
     expect(html).toContain('aria-label="Search monitors"')
   })
@@ -69,16 +69,32 @@ describe("App", () => {
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav="monitors"|<a[^>]*data-nav="monitors"[^>]*aria-current="page"/)
   })
 
-  it("marks journey monitors in the list and links to a new journey", async () => {
+  it("marks auto tests in the list, with kind tabs and links to create either kind", async () => {
     const html = await renderAt("/monitors")
-    expect(html).toContain(">Journey<")
-    expect(html).toContain('href="/journeys/new"')
+    expect(html).toContain(">Auto test<")
+    expect(html).toContain('href="/auto-tests/new"')
+    expect(html).toContain('href="/monitors/new"')
+    expect(html).toMatch(/data-tab="all"[^>]*aria-current="page"/)
+    expect(html).toContain('href="/monitors?kind=journey"')
   })
 
-  it("shows the new-journey page with a starter script", async () => {
-    const html = await renderAt("/journeys/new")
-    expect(html).toContain("New journey")
-    expect(html).toContain('aria-label="Journey script"')
+  it("lists only the chosen kind on its tab", async () => {
+    const html = await renderAt("/monitors?kind=http")
+    expect(html).toContain("Alpha site")
+    expect(html).not.toContain("Gamma site")
+  })
+
+  it("shows the HTTP monitor form on its own page", async () => {
+    const html = await renderAt("/monitors/new")
+    expect(html).toContain("New HTTP monitor")
+    expect(html).toContain("Create monitor")
+  })
+
+  it("shows the new auto test page with a starter script on the Script tab", async () => {
+    const html = await renderAt("/auto-tests/new")
+    expect(html).toContain("New auto test")
+    expect(html).toContain('aria-label="Auto test script"')
+    expect(html).toMatch(/data-tab="script"[^>]*aria-current="page"/)
     expect(html).toContain("Go to https://shop.example.com")
     expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*data-nav="monitors"|<a[^>]*data-nav="monitors"[^>]*aria-current="page"/)
   })
@@ -88,6 +104,8 @@ describe("App", () => {
     const settings = await renderAt("/settings")
     expect(settings).toContain("Secrets")
     expect(settings).toContain("{{secret.NAME}}")
+    expect(settings).toContain('href="/settings?tab=runner"')
+    expect(await renderAt("/settings?tab=runner")).toContain("Test runner")
   })
 
   it("shows a not-found page for unknown paths", async () => {

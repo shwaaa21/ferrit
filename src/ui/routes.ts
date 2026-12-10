@@ -7,6 +7,26 @@ import { Effect, Schema } from "effect"
 export const MonitorStatusFilter = Schema.Literals(["all", "up", "down", "paused", "pending"])
 export type MonitorStatusFilter = typeof MonitorStatusFilter.Type
 
+/** The monitor list's tabs. */
+export const MonitorKindFilter = Schema.Literals(["all", "journey", "http"])
+export type MonitorKindFilter = typeof MonitorKindFilter.Type
+
+/** A monitor page's tabs. HTTP monitors have no Script tab; "runs" is labelled Checks for them. */
+export const MonitorTab = Schema.Literals(["overview", "runs", "script", "settings"])
+export type MonitorTab = typeof MonitorTab.Type
+
+export const NewJourneyTab = Schema.Literals(["script", "settings"])
+export type NewJourneyTab = typeof NewJourneyTab.Type
+
+export const SettingsTab = Schema.Literals(["secrets", "runner"])
+export type SettingsTab = typeof SettingsTab.Type
+
+// Tabs live in the URL like the list's filters: a tab can be linked to, Back
+// returns to the previous one, and pages are keyed by path, so switching tabs
+// keeps a page's unsaved edits. A bad or missing tab decodes as the first one.
+const tab = <S extends Schema.Literals<ReadonlyArray<string>>>(literals: S, first: S["Type"]) =>
+  literals.pipe(Schema.withDecodingDefaultKey(Effect.succeed(first)))
+
 // The monitor list's state lives in the URL, so a link or reload shows the
 // same view. Bad values (`?page=abc`) decode as the default and the Router
 // drops them; defaults are left out of printed URLs.
@@ -16,15 +36,21 @@ const monitorListSearch = {
   page: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(1)),
   ),
+  kind: tab(MonitorKindFilter, "all"),
 }
 
 export const AppRoute = Route.union({
   Overview: Route.make("/", { search: monitorListSearch }),
   Monitors: Route.make("/monitors", { search: monitorListSearch }),
-  Monitor: Route.make("/monitors/:id", { params: { id: Schema.String } }),
-  NewJourney: Route.make("/journeys/new"),
+  // Before /monitors/:id, so "new" isn't read as a monitor id.
+  NewMonitor: Route.make("/monitors/new"),
+  Monitor: Route.make("/monitors/:id", {
+    params: { id: Schema.String },
+    search: { tab: tab(MonitorTab, "overview"), check: Schema.optional(Schema.String) },
+  }),
+  NewJourney: Route.make("/auto-tests/new", { search: { tab: tab(NewJourneyTab, "script") } }),
   Teams: Route.make("/teams"),
-  Settings: Route.make("/settings"),
+  Settings: Route.make("/settings", { search: { tab: tab(SettingsTab, "secrets") } }),
   NotFound: Route.make("/*"),
 })
 

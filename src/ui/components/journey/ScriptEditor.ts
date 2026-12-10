@@ -91,7 +91,7 @@ export const ScriptEditor = <M>(h: Html.H<M>, options: ScriptEditorOptions<M>) =
     sx(
       h.textarea
         .attr("name", options.name)
-        .attr("aria-label", "Journey script")
+        .attr("aria-label", "Auto test script")
         .attr("spellcheck", "false")
         .attr("autocapitalize", "off")
         .attr("autocomplete", "off")

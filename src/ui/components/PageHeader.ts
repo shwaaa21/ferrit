@@ -11,8 +11,8 @@ const styles = stylex.create({
   crumbs: { display: "flex", alignItems: "center", gap: 4, margin: 0, padding: 0, listStyle: "none", fontSize: 13, color: tokens.fgMuted },
   crumb: { display: "flex", alignItems: "center", gap: 4 },
   title: { margin: 0, marginTop: 4, fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em", color: tokens.fg },
-  actions: { display: "flex", alignItems: "center", gap: 8, flexGrow: 1, justifyContent: "flex-end", maxWidth: 360 },
-  search: { position: "relative", width: "100%" },
+  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, flexGrow: 1, justifyContent: "flex-end", maxWidth: 720 },
+  search: { position: "relative", flexGrow: 1, flexShrink: 1, minWidth: 200, maxWidth: 320 },
   searchIcon: { position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", display: "flex", color: tokens.fgMuted, pointerEvents: "none" },
   searchInput: { width: "100%", paddingLeft: 36, "::placeholder": { color: tokens.fgMuted } },
 })

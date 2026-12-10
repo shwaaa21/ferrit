@@ -5,8 +5,8 @@ import { Story } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { CheckHistory, JourneyOptionsQuery, JourneyRunQuery, MonitorDetailQuery } from "../api/journeyQueries.ts"
 import type { CheckRow, JourneyRun, MonitorDetail } from "../api/journeys.ts"
-import { DeleteMonitor, MonitorPageMessage, MonitorPageNoDeps, RunCheck, SaveMonitor } from "./MonitorPage.ts"
-import { AppRoute } from "../routes.ts"
+import { DeleteMonitor, MonitorPageMessage, MonitorPageNoDeps, RunCheck, SaveMonitor, tabsFor } from "./MonitorPage.ts"
+import { AppRoute, type MonitorTab } from "../routes.ts"
 
 const journey: MonitorDetail = {
   id: "m1",
@@ -21,6 +21,18 @@ const journey: MonitorDetail = {
   lastCheckAt: "2026-12-10T10:00:00.000Z",
   script: 'Go to https://shop.example.com\nClick "Pay"',
   journeySettings: { browser: "webkit", device: "mobile" },
+}
+
+const http: MonitorDetail = {
+  id: "h1",
+  teamId: "t1",
+  kind: "http",
+  name: "API health",
+  url: "https://api.example.com/health",
+  intervalMinutes: 1,
+  timeoutMs: 10000,
+  paused: false,
+  lastStatus: "up",
 }
 
 const history: ReadonlyArray<CheckRow> = [
@@ -46,27 +58,72 @@ const run: JourneyRun = {
   },
 }
 
-const options = { enabled: true, browsers: ["chromium", "webkit"], devices: ["desktop", "mobile"], maxConcurrentRuns: 2, secrets: true } as const
+const options = { enabled: true, browsers: ["chromium", "webkit"] as Array<"chromium" | "webkit">, devices: ["desktop", "mobile"] as Array<"desktop" | "mobile">, maxConcurrentRuns: 2, secrets: true }
 
-const Page = Component.provide(MonitorPageNoDeps, [
-  MonitorDetailQuery.toLayer(() => Effect.succeed(journey)),
-  CheckHistory.toLayer(() => Effect.succeed(history)),
-  JourneyRunQuery.toLayer(({ checkId }) => checkId === "c2" ? Effect.succeed(run) : Effect.never),
-  JourneyOptionsQuery.toLayer(() => Effect.succeed({ ...options, browsers: [...options.browsers], devices: [...options.devices] })),
-  RunCheck.layer,
-  SaveMonitor.layer,
-  DeleteMonitor.layer,
-])
+const renderPage = async (monitor: MonitorDetail, tab: MonitorTab, checkId?: string): Promise<string> => {
+  const Page = Component.provide(MonitorPageNoDeps, [
+    MonitorDetailQuery.toLayer(() => Effect.succeed(monitor)),
+    CheckHistory.toLayer(() => Effect.succeed(history)),
+    JourneyRunQuery.toLayer(({ checkId: id }) => id === "c2" ? Effect.succeed(run) : Effect.never),
+    JourneyOptionsQuery.toLayer(() => Effect.succeed(options)),
+    RunCheck.layer,
+    SaveMonitor.layer,
+    DeleteMonitor.layer,
+  ])
+  const props = { id: monitor.id, teamId: "t1", tab, ...(checkId === undefined ? {} : { checkId }) }
+  return (await Effect.runPromise(HtmlServer.renderToHtml(Page, props).pipe(
+    Effect.provide(Router.memory({ routes: AppRoute, url: `/monitors/${monitor.id}` })),
+  ))).html
+}
 
-describe("MonitorPage (rendered)", () => {
-  it("shows the journey, its latest run step by step, its script and history", async () => {
-    const html = (await Effect.runPromise(HtmlServer.renderToHtml(Page, { id: "m1", teamId: "t1" }).pipe(
-      Effect.provide(Router.memory({ routes: AppRoute, url: "/monitors/m1" })),
-    ))).html
-    for (const text of ["Checkout", ">Journey<", "Run now", "Pause", "Edit", "webkit · mobile", "Latest run", 'couldn\'t find "Pay" on the page.', "Recent checks", "Failed at line 2"]) {
+const activeTab = (html: string): string | undefined => /<a[^>]*data-tab="(\w+)"[^>]*aria-current="page"/.exec(html)?.[1]
+
+describe("MonitorPage tabs (rendered)", () => {
+  it("gives auto tests Overview, Runs, Script and Settings, and HTTP monitors Overview, Checks and Settings", () => {
+    expect(tabsFor("journey")).toEqual(["overview", "runs", "script", "settings"])
+    expect(tabsFor("http")).toEqual(["overview", "runs", "settings"])
+  })
+
+  it("shows the overview: details, the last check and recent checks", async () => {
+    const html = await renderPage(journey, "overview")
+    expect(activeTab(html)).toBe("overview")
+    for (const text of ["Checkout", ">Auto test<", "Run now", "webkit · mobile", "1/2 passed", "Last check", 'couldn\'t find "Pay" on the page.', "See this run step by step"]) {
       expect(html).toContain(text)
     }
-    expect(html).toContain('aria-label="Journey script"')
+    expect(html).not.toContain('aria-label="Auto test script"')
+  })
+
+  it("shows the latest run step by step, and a chosen run from the URL", async () => {
+    const latest = await renderPage(journey, "runs")
+    expect(activeTab(latest)).toBe("runs")
+    expect(latest).toContain("Latest run")
+    expect(latest).toContain('aria-label="Auto test run"')
+    expect(latest).toContain('href="/monitors/m1?tab=runs&amp;check=c1"')
+    const chosen = await renderPage(journey, "runs", "c1")
+    expect(chosen).toContain("Selected run")
+  })
+
+  it("shows the script on its own tab", async () => {
+    const html = await renderPage(journey, "script")
+    expect(html).toContain('aria-label="Auto test script"')
+    expect(html).toContain("Edit script")
+  })
+
+  it("puts settings, pausing and deleting on the Settings tab", async () => {
+    const html = await renderPage(journey, "settings")
+    for (const text of ['aria-label="Monitor settings"', "Save settings", "Running on schedule", "Pause", "Delete monitor"]) {
+      expect(html).toContain(text)
+    }
+  })
+
+  it("labels an HTTP monitor's runs as Checks, lets its URL be edited, and has no Script tab", async () => {
+    const html = await renderPage(http, "settings")
+    expect(html).toContain(">HTTP<")
+    expect(html).toContain(">Checks<")
+    expect(html).not.toContain('data-tab="script"')
+    expect(html).toContain('value="https://api.example.com/health"')
+    // An HTTP monitor asked for the Script tab shows its overview instead.
+    expect(activeTab(await renderPage(http, "script"))).toBe("overview")
   })
 })
 
@@ -74,37 +131,65 @@ const story = (name: string, body: () => Effect.Effect<void, never, import("effe
   it(name, () => Effect.runPromise(Effect.scoped(body())))
 
 describe("MonitorPage (logic)", () => {
-  story("edits from the saved script and settings, and saves them", () =>
+  story("edits the script and saves only the script", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] }).loaded("run", run)
-      s.send(MonitorPageMessage.ClickedEdit())
-      assert.isTrue(s.model.editing)
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "script" })
+      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.send(MonitorPageMessage.ClickedEditScript())
       assert.strictEqual(s.model.draftScript, journey.script)
-      assert.strictEqual(s.model.draftBrowser, "webkit")
       s.send(MonitorPageMessage.UpdatedDraftScript({ value: 'Go to https://shop.example.com\nClick "Pay now"' }))
-      s.send(MonitorPageMessage.ClickedSave()).expectExact(SaveMonitor)
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        id: "m1", teamId: "t1", name: "Checkout", script: 'Go to https://shop.example.com\nClick "Pay now"', intervalMinutes: 15, browser: "webkit", device: "mobile",
-      })
+      s.send(MonitorPageMessage.ClickedSaveScript()).expectExact(SaveMonitor)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", script: 'Go to https://shop.example.com\nClick "Pay now"' })
       s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())
-      assert.isFalse(s.model.editing)
+      assert.isNull(s.model.draftScript)
     }))
 
-  story("runs a check now and shows that run", () =>
+  story("won't save a script with problems", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] }).loaded("run", run)
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "script" })
+      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.send(MonitorPageMessage.ClickedEditScript())
+      s.send(MonitorPageMessage.UpdatedDraftScript({ value: 'Go to https://shop.example.com\nClik "Pay"' }))
+      s.send(MonitorPageMessage.ClickedSaveScript())
+      assert.strictEqual(s.model.error, "Fix the script problems listed under the editor first.")
+    }))
+
+  story("saves an auto test's settings from the saved values plus edits", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "settings" })
+      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.send(MonitorPageMessage.SelectedDraftDevice({ value: "desktop" }))
+      s.send(MonitorPageMessage.ClickedSaveSettings()).expectExact(SaveMonitor)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", name: "Checkout", intervalMinutes: 15, browser: "webkit", device: "desktop" })
+      s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())
+      assert.strictEqual(s.model.saved, "Saved.")
+    }))
+
+  story("saves an HTTP monitor's URL and schedule", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "h1", teamId: "t1", tab: "settings" })
+      s.loaded("monitor", http).loaded("history", history).loaded("options", options)
+      s.send(MonitorPageMessage.UpdatedDraftUrl({ value: " https://api.example.com/ready " }))
+      s.send(MonitorPageMessage.SelectedDraftInterval({ value: 5 }))
+      s.send(MonitorPageMessage.ClickedSaveSettings()).expectExact(SaveMonitor)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { id: "h1", teamId: "t1", name: "API health", intervalMinutes: 5, url: "https://api.example.com/ready" })
+      s.resolve(SaveMonitor, MonitorPageMessage.FailedSaveMonitor({ message: "URL must be an absolute http(s) URL", issues: [] }))
+      assert.strictEqual(s.model.error, "URL must be an absolute http(s) URL")
+    }))
+
+  story("runs a check now, and shows why one couldn't run", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "overview" })
+      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedRunNow()).expectExact(RunCheck)
-      s.resolve(RunCheck, MonitorPageMessage.SucceededRunCheck({ checkId: "c9" }))
-      assert.strictEqual(s.model.selectedCheckId, "c9")
-      s.loaded("run", { ...run, checkId: "c9" })
+      s.resolve(RunCheck, MonitorPageMessage.FailedRunCheck({ message: "The journey runner is unavailable" }))
+      assert.strictEqual(s.model.error, "The journey runner is unavailable")
     }))
 
   story("pauses, and asks before deleting", () =>
     Effect.gen(function*() {
-      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", { ...options, browsers: [...options.browsers], devices: [...options.devices] }).loaded("run", run)
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "settings" })
+      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedPauseToggle()).expectExact(SaveMonitor)
       assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", paused: true })
       s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())

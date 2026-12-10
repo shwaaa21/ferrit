@@ -16,7 +16,7 @@ import { computeUptimeStats } from "../../domain/UptimeStats.ts"
 import type { CheckSample } from "../../domain/UptimeStats.ts"
 import { TeamOptionSchema } from "../lib/teams.ts"
 import { MonitorStatusSchema } from "../api/queries.ts"
-import { AppRoute, MonitorStatusFilter } from "../routes.ts"
+import { AppRoute, MonitorKindFilter, MonitorStatusFilter } from "../routes.ts"
 
 export interface DashboardMonitor extends MonitorViewItem {
   readonly teamId: string
@@ -66,6 +66,8 @@ export const DashboardProps = Schema.Struct({
   query: Schema.String,
   status: MonitorStatusFilter,
   page: Schema.Number,
+  /** Which kind the list shows (the page's tab); totals always count every kind. */
+  kind: Schema.optionalKey(MonitorKindFilter),
 })
 
 export const DashboardMessage = UiSchema.TaggedEnum({
@@ -98,11 +100,12 @@ export const Dashboard = Html.component({
     RequestedRetry: ($) => $.emit(DashboardEvents.RequestedRetry()),
   },
   view: (h) => {
-    const { teams, currentTeamId, monitors, checks, state, errorMessage, query, status, page } = h.props
+    const { teams, currentTeamId, monitors, checks, state, errorMessage, query, status, page, kind = "all" } = h.props
 
     const currentTeam = teams.find((t) => t.id === currentTeamId)
     const teamMonitors = monitors.filter((m) => m.teamId === currentTeamId)
-    const result = queryMonitors(teamMonitors, {
+    const listed = kind === "all" ? teamMonitors : teamMonitors.filter((m) => (m.kind ?? "http") === kind)
+    const result = queryMonitors(listed, {
       status,
       query,
       sortBy: "name",

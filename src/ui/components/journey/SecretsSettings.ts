@@ -124,7 +124,7 @@ export const SecretsSettingsNoDeps = Html.component({
       CardHeader(h).children(
         CardTitle(h).children("Secrets"),
         CardDescription(h).children(
-          "Passwords and tokens your journeys type in. Use them in a script as ",
+          "Passwords and tokens your auto tests type in. Use them in a script as ",
           sx(h.code, styles.code).children("{{secret.NAME}}"),
           ". Values are stored encrypted and can't be viewed again, only replaced or deleted.",
         ),
@@ -144,7 +144,7 @@ export const SecretsSettingsNoDeps = Html.component({
                   ),
                   model.confirming === secret.name
                     ? sx(h.div, styles.rowActions).children(
-                      sx(h.span, styles.confirm).children("Journeys using it will fail."),
+                      sx(h.span, styles.confirm).children("Auto tests using it will fail."),
                       Button(h, { variant: "outline", size: "sm" }).on("click", SecretsSettingsMessage.ClickedConfirmDelete({ name: secret.name })).children("Delete"),
                       Button(h, { variant: "ghost", size: "sm" }).on("click", SecretsSettingsMessage.ClickedCancelDelete()).children("Keep"),
                     )

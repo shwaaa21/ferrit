@@ -51,7 +51,7 @@ describe("AuthPage", () => {
   it("login view shows brand promise, feature list, login form, switch to signup", async () => {
     const html = await renderToString(AuthPage, {})
     expect(html).toContain("Ferrit")
-    expect(html).toContain("Know the minute your site goes down")
+    expect(html).toContain("Know the minute your site, or a key user flow, breaks.")
     expect(html).toContain("Checks every minute")
     expect(html).toContain("Welcome back")
     expect(html).toContain("Log in")
