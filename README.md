@@ -91,7 +91,9 @@ up/down don't run migrations or wipe data: after a fresh volume, still run
 - `pnpm build` — `tsc -b && vite build`.
 - `pnpm test` — unit tests in `src/` (vitest + Effect UI `Story`/`HtmlServer`); no database needed.
 - `pnpm test:integration` — Postgres repositories and the HTTP API with BetterAuth, against `TEST_DATABASE_URL` (needs `pnpm db:up` + `pnpm db:migrate`).
+- `pnpm test:browser` — the journey runner in real browsers against a local fixture shop (`test/browser/`); Firefox/WebKit tests run only if those engines are installed (`pnpm exec playwright install firefox webkit`).
 - `pnpm lint` — Oxlint.
+- `pnpm journey:run <file>` — run a journey script in a browser and print each step (`--browser`, `--device`, `--headed`, `--timeout`, `--out`). Secrets come from `FERRIT_SECRET_<NAME>` env vars; screenshots and `result.json` go to `journey-results/`. Try `pnpm journey:fixture` (serves the fixture shop on :4599) with `examples/journeys/shop.journey`.
 - `pnpm db:up` / `db:down` / `db:reset` / `db:psql` — manage the local Postgres container.
 - `pnpm db:migrate` — apply migrations (`--dev` or `--test` for one database). After changing `src/adapters/persistence/drizzle/schema.ts`, create a migration with `pnpm exec drizzle-kit generate`.
 

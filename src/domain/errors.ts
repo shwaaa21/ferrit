@@ -56,3 +56,13 @@ export class ModelError extends Schema.TaggedError<ModelError>()("ModelError", {
   message: Schema.String,
   retryable: Schema.Boolean,
 }) {}
+
+/**
+ * The journey runner itself failed (the browser wouldn't start, the worker ran
+ * out of memory). Failures of the monitored site are not errors: they are a
+ * failed JourneyResult.
+ */
+export class RunnerError extends Schema.TaggedError<RunnerError>()("RunnerError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}

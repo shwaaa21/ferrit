@@ -1,6 +1,6 @@
 # Journey monitors — design
 
-> Status: **Proposed**, 2026-12-10. Slice J1 (the script language parser) is built: `src/domain/journey/`.
+> Status: **In build**, 2026-12-10. J1 (script language) and J2 (Playwright runner) are built: `src/domain/journey/`, `src/adapters/browser/`, `pnpm journey:run`.
 > Decision record: ADR-018 in `docs/decisions.md`. Milestones: `docs/roadmap.md` → Journeys.
 
 ## 1. What it is
@@ -154,7 +154,8 @@ script stays readable:
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Device | Desktop (1920×1080) | Laptop (1366×768), Tablet, Mobile (390×844, touch, mobile user agent). |
+| Browser | Chromium | Firefox or WebKit (Safari's engine), where the runner offers them. |
+| Device | Desktop (1920×1080) | Laptop (1366×768), Tablet, Mobile (390×844, touch, mobile user agent; Firefox has no mobile mode, so it gets the screen size and touch only). |
 | Network | Fast | Also "4G" and "Slow 3G" throttling, to catch pages that only break on slow connections. |
 | Close pop-ups automatically | On | Known newsletter / discount / chat pop-ups from a curated list are closed when they appear, and each one is noted in the result. Cookie banners are not included (see §5.8). |
 | Block requests to | — | Domains or patterns (e.g. analytics, ads) so a journey tests the site, not third parties. Blocked requests are listed in the result. |
@@ -177,6 +178,12 @@ ui/                      Script editor with live parse feedback, "Run now", step
   and the runner refuses a script that doesn't parse.
 - Locally, `pnpm dev:api` runs journeys in-process. In production, browser runs
   move to their own worker (container) so a heavy page can't stall HTTP checks.
+- **Engines and concurrency are runner settings.** Each runner is configured
+  with the engines it offers (Chromium, Firefox, WebKit; each starts on first
+  use and stays running) and `maxConcurrentRuns`, the number of journeys it runs
+  at once (each in its own browser context). Further runs queue. Size it to the
+  machine — roughly one run per CPU core and 1 GB of memory, e.g. 3 on a
+  4-core, 4 GB server — and scale out by adding runners.
 
 ## 5. Principles for the runner
 

@@ -12,22 +12,26 @@
     "prepare": "effect-tsgo patch --typescript --oxlint",
     "test": "vitest run src",
     "test:integration": "vitest run test/integration",
+    "test:browser": "vitest run test/browser",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait db",
     "db:migrate": "node scripts/db-migrate.ts",
+    "journey:run": "node scripts/journey-run.ts",
+    "journey:fixture": "node scripts/fixture-site.ts",
     "db:psql": "docker compose exec db psql -U ferrit ferrit"
   },
   "dependencies": {
     "@effect/platform-node": "4.1.7",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@6679263",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@6679263",
     "@stylexjs/stylex": "0.19.2",
     "better-auth": "1.7.4",
     "drizzle-orm": "0.45.2",
     "effect": "4.1.7",
     "pg": "8.23.1",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@6679263"
+    "playwright": "1.65.2"
   },
   "devDependencies": {
     "@effect/tsgo": "0.44.0",

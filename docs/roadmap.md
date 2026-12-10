@@ -37,8 +37,8 @@ Browser journey monitors with plain-English scripts, authored by describing or r
 
 | Slice | State | Scope |
 | --- | --- | --- |
-| J1 Script language | ✅ parser built | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/journey/`); journey settings schema lands with J3 |
-| J2 Runner | ⬜ | Playwright adapter, target resolution, failure explanations, timeouts, artefacts, local fixture-site tests, `pnpm journey:run` |
+| J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/journey/`); journey settings schema lands with J3 |
+| J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm journey:run`. Not yet: automatic marketing pop-up closing, network throttling, videos (J5) |
 | J3 Journey monitors | ⬜ | `kind: "journey"` monitors, scheduling, per-step results, secrets |
 | J4 UI | ⬜ | Editor with live validation, "Run now", screenshots, history |
 | J5 Production runner | ⬜ | Browser worker, concurrency, artefact storage, alerting |

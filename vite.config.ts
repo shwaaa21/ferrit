@@ -22,7 +22,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "test/integration/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "test/integration/**/*.test.ts", "test/browser/**/*.test.ts"],
     environment: "node",
     globals: false,
   },

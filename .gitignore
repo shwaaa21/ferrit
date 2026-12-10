@@ -31,3 +31,6 @@ repos/effect/
 
 # TypeScript build info
 *.tsbuildinfo
+
+# Local journey run output (pnpm journey:run)
+journey-results/

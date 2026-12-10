@@ -38,7 +38,7 @@ Route handlers translate transport input → application commands and typed erro
 - Strict red-green-refactor. Define behavior (inputs/outputs/effects/errors) → write failing test → minimal impl → refactor. Show the test and explain behavior before implementing production code unless explicitly told to proceed autonomously.
 - Tests focus on behavior, not internals.
 - UI tests use `@effect/ui` testing (`HtmlScene`, `HtmlPlay`, `Story`, `HtmlServer.renderToHtml`) + `@effect/vitest`, not React Testing Library.
-- Layout: `src/**/*.test.ts` (unit beside code), `test/integration/` (adapter/DB), `test/e2e/` (critical journeys), `test/test-layers/` (fixtures).
+- Layout: `src/**/*.test.ts` (unit beside code), `test/integration/` (adapter/DB), `test/browser/` (journey runner in real browsers against `test/browser/fixtureSite.ts`), `test/e2e/` (critical journeys), `test/test-layers/` (fixtures).
 - Every feature needs happy path + validation failures + typed domain/app errors + authorization cases + regression tests.
 - Keep domain tests independent of infra; integration tests own adapter boundaries; e2e only for critical user journeys.
 
