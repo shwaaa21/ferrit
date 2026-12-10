@@ -31,15 +31,15 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   block on private/metadata addresses. Results are stored, the monitor's status
   updates, and the next check is scheduled from its interval.
   `POST /api/monitors/:id/check` runs one immediately.
-- **Journey monitors (API):** a monitor can be `kind: "journey"` with a
-  plain-English script (`docs/journeys.md`) and settings (browser, device,
-  blocked requests). Scheduled journeys run in the background in Chromium,
-  Firefox or WebKit, `JOURNEY_MAX_CONCURRENT_RUNS` at a time, without holding up
+- **Auto tests (API):** a monitor can be `kind: "auto_test"` with a
+  plain-English script (`docs/auto-tests.md`) and settings (browser, device,
+  blocked requests). Scheduled auto tests run in the background in Chromium,
+  Firefox or WebKit, `AUTO_TEST_MAX_CONCURRENT_RUNS` at a time, without holding up
   HTTP checks. Each run stores its step-by-step result and screenshots
-  (`GET /api/checks/:id/journey`, `…/screenshots/:n`). Team secrets for
+  (`GET /api/checks/:id/auto-test`, `…/screenshots/:n`). Team secrets for
   `{{secret.NAME}}` are encrypted at rest and write-only
-  (`PUT /api/teams/:id/secrets/:NAME`). Journeys can't reach private or
-  loopback addresses unless `JOURNEYS_ALLOW_PRIVATE_NETWORK=1` (local dev).
+  (`PUT /api/teams/:id/secrets/:NAME`). Auto tests can't reach private or
+  loopback addresses unless `AUTO_TESTS_ALLOW_PRIVATE_NETWORK=1` (local dev).
 - **Screens, in tabs:** every page that has more than one section uses horizontal
   tabs kept in the URL (`?tab=…`), so a tab can be linked to and Back works.
   - **Monitors:** All · Auto tests · HTTP, with **New auto test** and **New HTTP monitor**.
@@ -49,7 +49,7 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   - **New auto test:** Script · Settings, with the script checked as you type.
   - **Settings:** Secrets · Test runner.
 - **Dashboard:** status badges, search, status filter and paging (all kept in the
-  URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Journey
+  URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Auto test
   monitors are marked in the list.
 
 **Not yet:** AI authoring, recording and fix suggestions (J6–J9), alert emails (the rules exist and are tested, but nothing triggers or
@@ -109,9 +109,9 @@ up/down don't run migrations or wipe data: after a fresh volume, still run
 - `pnpm build` — `tsc -b && vite build`.
 - `pnpm test` — unit tests in `src/` (vitest + Effect UI `Story`/`HtmlServer`); no database needed.
 - `pnpm test:integration` — Postgres repositories and the HTTP API with BetterAuth, against `TEST_DATABASE_URL` (needs `pnpm db:up` + `pnpm db:migrate`).
-- `pnpm test:browser` — the journey runner in real browsers against a local fixture shop (`test/browser/`); Firefox/WebKit tests run only if those engines are installed (`pnpm exec playwright install firefox webkit`).
+- `pnpm test:browser` — the test runner in real browsers against a local fixture shop (`test/browser/`); Firefox/WebKit tests run only if those engines are installed (`pnpm exec playwright install firefox webkit`).
 - `pnpm lint` — Oxlint.
-- `pnpm journey:run <file>` — run a journey script in a browser and print each step (`--browser`, `--device`, `--headed`, `--timeout`, `--out`). Secrets come from `FERRIT_SECRET_<NAME>` env vars; screenshots and `result.json` go to `journey-results/`. Try `pnpm journey:fixture` (serves the fixture shop on :4599) with `examples/journeys/shop.journey`.
+- `pnpm autotest:run <file>` — run an auto test script in a browser and print each step (`--browser`, `--device`, `--headed`, `--timeout`, `--out`). Secrets come from `FERRIT_SECRET_<NAME>` env vars; screenshots and `result.json` go to `autotest-results/`. Try `pnpm autotest:fixture` (serves the fixture shop on :4599) with `examples/auto-tests/shop.autotest`.
 - `pnpm db:up` / `db:down` / `db:reset` / `db:psql` — manage the local Postgres container.
 - `pnpm db:migrate` — apply migrations (`--dev` or `--test` for one database). After changing `src/adapters/persistence/drizzle/schema.ts`, create a migration with `pnpm exec drizzle-kit generate`.
 

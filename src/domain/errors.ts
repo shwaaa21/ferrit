@@ -58,9 +58,9 @@ export class ModelError extends Schema.TaggedError<ModelError>()("ModelError", {
 }) {}
 
 /**
- * The journey runner itself failed (the browser wouldn't start, the worker ran
+ * The test runner itself failed (the browser wouldn't start, the worker ran
  * out of memory). Failures of the monitored site are not errors: they are a
- * failed JourneyResult.
+ * failed AutoTestResult.
  */
 export class RunnerError extends Schema.TaggedError<RunnerError>()("RunnerError", {
   message: Schema.String,

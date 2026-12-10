@@ -4,11 +4,11 @@ import { CheckResult, isSuccessStatus } from "../domain/CheckResult.ts"
 import { Monitor, computeNextCheckAt, monitorKind, redactHeaders } from "../domain/Monitor.ts"
 import { assertSafeUrl } from "../domain/SsrfGuard.ts"
 import { CheckError, NotFound, RepositoryError, RunnerError, ValidationError } from "../domain/errors.ts"
-import { parseJourneyScript } from "../domain/journey/parseJourneyScript.ts"
-import { summarizeResult } from "../domain/journey/JourneyResult.ts"
-import { DEFAULT_JOURNEY_SETTINGS, secretNamesIn } from "../domain/journey/JourneySettings.ts"
-import { BrowserRunner } from "./journey/BrowserRunner.ts"
-import { JourneyRunRepository } from "./journey/JourneyRunRepository.ts"
+import { parseAutoTestScript } from "../domain/autotest/parseAutoTestScript.ts"
+import { summarizeResult } from "../domain/autotest/AutoTestResult.ts"
+import { DEFAULT_AUTO_TEST_SETTINGS, secretNamesIn } from "../domain/autotest/AutoTestSettings.ts"
+import { BrowserRunner } from "./autotest/BrowserRunner.ts"
+import { AutoTestRunRepository } from "./autotest/AutoTestRunRepository.ts"
 import { SecretStore } from "./secrets/SecretStore.ts"
 import { CheckRepository } from "./CheckRepository.ts"
 import { Clock } from "./Clock.ts"
@@ -21,7 +21,7 @@ export interface CheckerOptions {
   /** Delay before the single NetworkError retry. 0 disables waiting (tests). */
   readonly retryDelayMs?: number | undefined
   /**
-   * Stop journeys reaching private and metadata addresses. Default true; set
+   * Stop auto tests reaching private and metadata addresses. Default true; set
    * false only for local development against sites on your own machine.
    */
   readonly blockPrivateNetwork?: boolean | undefined
@@ -52,7 +52,7 @@ const jitteredDelay = (baseMs: number) =>
 
 export class CheckerService extends Context.Service<CheckerService, {
   /**
-   * Checks one monitor now and waits for the result. For journeys, a
+   * Checks one monitor now and waits for the result. For auto tests, a
    * RunnerError means Ferrit's runner failed: nothing is recorded against the
    * monitored site.
    */
@@ -61,11 +61,11 @@ export class CheckerService extends Context.Service<CheckerService, {
   ) => Effect.Effect<CheckResult, NotFound | ValidationError | RepositoryError | RunnerError>
   /**
    * Checks every due monitor. HTTP checks run in turn and are counted in
-   * `checked`; due journeys are claimed (rescheduled) and started in the
-   * background, counted in `journeysStarted`, so a slow journey never delays
-   * HTTP checks. The browser runner limits how many journeys run at once.
+   * `checked`; due auto tests are claimed (rescheduled) and started in the
+   * background, counted in `autoTestsStarted`, so a slow auto test never delays
+   * HTTP checks. The browser runner limits how many auto tests run at once.
    */
-  readonly tick: () => Effect.Effect<{ checked: number; journeysStarted: number }, NotFound | ValidationError | RepositoryError>
+  readonly tick: () => Effect.Effect<{ checked: number; autoTestsStarted: number }, NotFound | ValidationError | RepositoryError>
   readonly purgeOldResults: (olderThan: DateTime.Utc) => Effect.Effect<number, RepositoryError>
 }>()("ferrit/CheckerService") {
   static readonly layerWithOptions = (options: CheckerOptions = {}) =>
@@ -82,13 +82,13 @@ export class CheckerService extends Context.Service<CheckerService, {
         // Optional: when AlertService is present in the environment, evaluate
         // alert decisions after each check.
         const alertService = yield* Effect.serviceOption(AlertService)
-        // Optional: journey monitors need a browser runner, somewhere to keep
+        // Optional: auto tests need a browser runner, somewhere to keep
         // run details, and (for {{secret.*}}) the team's secrets.
         const browserRunner = yield* Effect.serviceOption(BrowserRunner)
-        const journeyRuns = yield* Effect.serviceOption(JourneyRunRepository)
+        const autoTestRuns = yield* Effect.serviceOption(AutoTestRunRepository)
         const secretStore = yield* Effect.serviceOption(SecretStore)
         const blockPrivateNetwork = options.blockPrivateNetwork ?? true
-        // Background journey runs belong to the checker's lifetime.
+        // Background auto test runs belong to the checker's lifetime.
         const scope = yield* Effect.scope
 
         const runTransport = (
@@ -145,15 +145,15 @@ export class CheckerService extends Context.Service<CheckerService, {
           }
         })
 
-        /** Runs a journey monitor's script in the browser runner; the run's details are stored with the check. */
-        const checkJourney = Effect.fn("CheckerService.checkJourney")(function*(monitor: Monitor) {
+        /** Runs an auto test's script in the browser runner; the run's details are stored with the check. */
+        const checkAutoTest = Effect.fn("CheckerService.checkAutoTest")(function*(monitor: Monitor) {
           if (browserRunner._tag === "None") {
-            return yield* new ValidationError({ field: "kind", message: "This server can't run journey monitors: no browser runner is configured." })
+            return yield* new ValidationError({ field: "kind", message: "This server can't run auto tests: no browser runner is configured." })
           }
-          const parsed = parseJourneyScript(monitor.script ?? "")
+          const parsed = parseAutoTestScript(monitor.script ?? "")
           const firstError = parsed.issues.find((issue) => issue.severity === "error")
           if (firstError !== undefined) return yield* new ValidationError({ field: "script", message: firstError.message })
-          const settings = monitor.journeySettings ?? DEFAULT_JOURNEY_SETTINGS
+          const settings = monitor.autoTestSettings ?? DEFAULT_AUTO_TEST_SETTINGS
           const secrets = secretStore._tag === "Some"
             ? yield* secretStore.value.resolve(monitor.teamId, secretNamesIn(monitor.script ?? ""))
             : new Map()
@@ -174,10 +174,10 @@ export class CheckerService extends Context.Service<CheckerService, {
             checkedAt: now,
             success: passed,
             latencyMs: Math.round(run.durationMs),
-            ...(passed ? {} : { errorTag: "JourneyFailed" as const, errorMessage: summarizeResult(run).slice(0, 1000) }),
+            ...(passed ? {} : { errorTag: "AutoTestFailed" as const, errorMessage: summarizeResult(run).slice(0, 1000) }),
           })
           yield* checks.insert(result)
-          if (journeyRuns._tag === "Some") yield* journeyRuns.value.save(result.id, monitor.id, run)
+          if (autoTestRuns._tag === "Some") yield* autoTestRuns.value.save(result.id, monitor.id, run)
           return result
         })
 
@@ -187,10 +187,10 @@ export class CheckerService extends Context.Service<CheckerService, {
             return yield* new NotFound({ resource: "monitor", id: monitorId })
           }
           const monitor = found.value
-          if (monitorKind(monitor) === "journey") {
-            const result = yield* checkJourney(monitor)
+          if (monitorKind(monitor) === "auto_test") {
+            const result = yield* checkAutoTest(monitor)
             yield* recordOutcome(monitor, result)
-            yield* Effect.logInfo(`check monitor=${monitor.id} kind=journey success=${String(result.success)} durationMs=${result.latencyMs}`)
+            yield* Effect.logInfo(`check monitor=${monitor.id} kind=auto_test success=${String(result.success)} durationMs=${result.latencyMs}`)
             return result
           }
           return yield* checkHttp(monitor)
@@ -256,22 +256,22 @@ export class CheckerService extends Context.Service<CheckerService, {
               const now = yield* clock.now
               const due = yield* monitors.listDue(now)
               let checked = 0
-              let journeysStarted = 0
+              let autoTestsStarted = 0
               for (const monitor of due) {
-                if (monitorKind(monitor) === "journey") {
+                if (monitorKind(monitor) === "auto_test") {
                   // Claim it first, so the next tick doesn't start it again while it runs.
                   yield* monitors.update(new Monitor({ ...monitor, nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes), updatedAt: now }))
                   if (browserRunner._tag === "None") {
-                    yield* Effect.logWarning(`journey monitor=${monitor.id} skipped: no browser runner on this server`)
+                    yield* Effect.logWarning(`auto test=${monitor.id} skipped: no browser runner on this server`)
                     continue
                   }
                   yield* Effect.forkIn(
                     checkOne(monitor.id).pipe(
-                      Effect.catch((error) => Effect.logWarning(`journey monitor=${monitor.id} not checked: ${error._tag}: ${"message" in error ? String(error.message) : ""}`)),
+                      Effect.catch((error) => Effect.logWarning(`auto test=${monitor.id} not checked: ${error._tag}: ${"message" in error ? String(error.message) : ""}`)),
                     ),
                     scope,
                   )
-                  journeysStarted += 1
+                  autoTestsStarted += 1
                   continue
                 }
                 // One monitor's problem (a blocked URL, a database hiccup) must not stop the others being checked.
@@ -282,7 +282,7 @@ export class CheckerService extends Context.Service<CheckerService, {
                 }
                 checked += 1
               }
-              return { checked, journeysStarted }
+              return { checked, autoTestsStarted }
             }),
           )
         })

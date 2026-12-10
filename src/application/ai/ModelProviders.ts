@@ -10,7 +10,7 @@ import type { LanguageModelShape } from "./LanguageModel.ts"
 //
 // Usage in an AI feature:
 //   const model = yield* (yield* ModelProviders).connect(settings.choice, settings.key)
-//   yield* authorJourney(goal).pipe(Effect.provideService(LanguageModel, model))
+//   yield* authorAutoTest(goal).pipe(Effect.provideService(LanguageModel, model))
 
 /** Builds a model client for one provider. The key stays Redacted until the adapter sends it. */
 export type ProviderAdapter = (choice: ModelChoice, apiKey: Redacted.Redacted<string>) => Effect.Effect<LanguageModelShape, ModelError>

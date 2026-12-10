@@ -14,9 +14,9 @@ import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
 import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
 import { MonitorPage } from "./routes/MonitorPage.ts"
-import { NewJourneyPage } from "./routes/NewJourneyPage.ts"
-import { SecretsSettings } from "./components/journey/SecretsSettings.ts"
-import { RunnerSettings } from "./components/journey/RunnerSettings.ts"
+import { NewAutoTestPage } from "./routes/NewAutoTestPage.ts"
+import { SecretsSettings } from "./components/autotest/SecretsSettings.ts"
+import { RunnerSettings } from "./components/autotest/RunnerSettings.ts"
 import { PageTabs } from "./components/ui/tabs.ts"
 import { AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
@@ -49,7 +49,7 @@ const styles = stylex.create({
     textDecoration: "none",
     whiteSpace: "nowrap",
   },
-  newJourney: {
+  newAutoTest: {
     flexShrink: 0,
     display: "inline-flex",
     alignItems: "center",
@@ -235,13 +235,13 @@ export const AppNoDeps = Html.component({
               onInput: (query) => AppMessage.RequestedQueryChange({ query }),
             }),
             sx(h.a.attr("href", AppRoute.NewMonitor.href()), styles.secondaryLink).children("New HTTP monitor"),
-            sx(h.a.attr("href", AppRoute.NewJourney.href({ search: { tab: "script" } })), styles.newJourney).children("New auto test"),
+            sx(h.a.attr("href", AppRoute.NewAutoTest.href({ search: { tab: "script" } })), styles.newAutoTest).children("New auto test"),
           ],
         }),
         PageTabs(h, {
           label: "Monitor kinds",
           active: route.search.kind,
-          tabs: ([["all", "All"], ["journey", "Auto tests"], ["http", "HTTP"]] as const).map(([kind, label]) => ({
+          tabs: ([["all", "All"], ["auto_test", "Auto tests"], ["http", "HTTP"]] as const).map(([kind, label]) => ({
             id: kind,
             label,
             href: listHref(route, kind),
@@ -311,9 +311,9 @@ export const AppNoDeps = Html.component({
             PageHeader(h, { section: navSection("monitors"), title: "New HTTP monitor" }),
             sx(h.div, styles.createSection).children(CreateMonitorForm(h, { props: { teamId: activeTeamId } })),
           ],
-          NewJourney: (route) => [
+          NewAutoTest: (route) => [
             PageHeader(h, { section: navSection("monitors"), title: "New auto test" }),
-            NewJourneyPage(h, { props: { teamId: activeTeamId, tab: route.search.tab } }),
+            NewAutoTestPage(h, { props: { teamId: activeTeamId, tab: route.search.tab } }),
           ],
           Teams: () => [
             PageHeader(h, { section: navSection("teams"), title: navLabel("teams") }),
@@ -372,7 +372,7 @@ const pageTitle = (route: AppRoute): string =>
     Monitors: () => "Monitors",
     Monitor: () => "Monitor",
     NewMonitor: () => "New HTTP monitor",
-    NewJourney: () => "New auto test",
+    NewAutoTest: () => "New auto test",
     Teams: () => "Teams",
     Settings: () => "Settings",
     NotFound: () => "Page not found",

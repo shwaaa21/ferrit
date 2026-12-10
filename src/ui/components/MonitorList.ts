@@ -162,7 +162,7 @@ export const MonitorList = <M>(
               : sx(h.a.attr("href", hrefFor(m.id)), styles.rowName, styles.rowLink).children(m.name),
             sx(h.div, styles.rowUrl).children(m.url),
           ),
-          m.kind === "journey" ? Badge(h, "outline").children("Auto test") : null,
+          m.kind === "auto_test" ? Badge(h, "outline").children("Auto test") : null,
           StatusBadge(h, m.status),
         )
       ),

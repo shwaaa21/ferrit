@@ -6,8 +6,8 @@ import * as stylex from "@stylexjs/stylex"
 import { sx } from "../sx.ts"
 import { tokens } from "../tokens.stylex.ts"
 import { ApiError, ApiIssue } from "../api/client.ts"
-import { BrowserNameSchema, deleteMonitor, DeviceSchema, runCheckNow, updateMonitor, type CheckRow, type MonitorDetail, type MonitorPatch } from "../api/journeys.ts"
-import { CheckHistory, JourneyOptionsQuery, JourneyRunQuery, MonitorDetailQuery } from "../api/journeyQueries.ts"
+import { BrowserNameSchema, deleteMonitor, DeviceSchema, runCheckNow, updateMonitor, type CheckRow, type MonitorDetail, type MonitorPatch } from "../api/autoTests.ts"
+import { CheckHistory, AutoTestOptionsQuery, AutoTestRunQuery, MonitorDetailQuery } from "../api/autoTestQueries.ts"
 import { Monitors, TeamChecks } from "../api/queries.ts"
 import { AppNavigation, AppRoute, MonitorTab } from "../routes.ts"
 import { Button } from "../components/ui/button.ts"
@@ -16,13 +16,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../co
 import { PageTabs } from "../components/ui/tabs.ts"
 import { StatusBadge } from "../components/StatusBadge.ts"
 import { fieldStyles } from "../components/fieldStyles.ts"
-import { ScriptEditor, scriptIssues } from "../components/journey/ScriptEditor.ts"
-import { JourneySettingsFields } from "../components/journey/JourneySettingsFields.ts"
-import { JourneyRunView } from "../components/journey/JourneyRunView.ts"
-import { JOURNEY_INTERVALS } from "./NewJourneyPage.ts"
+import { ScriptEditor, scriptIssues } from "../components/autotest/ScriptEditor.ts"
+import { AutoTestSettingsFields } from "../components/autotest/AutoTestSettingsFields.ts"
+import { AutoTestRunView } from "../components/autotest/AutoTestRunView.ts"
+import { AUTO_TEST_INTERVALS } from "./NewAutoTestPage.ts"
 
-// /monitors/:id — one monitor, HTTP or journey, in tabs: Overview, Runs
-// (Checks for HTTP), Script (journeys) and Settings. The tab and the chosen run
+// /monitors/:id — one monitor, HTTP or auto test, in tabs: Overview, Runs
+// (Checks for HTTP), Script (auto tests) and Settings. The tab and the chosen run
 // are in the URL (?tab=runs&check=…); "Run now" is always in the header.
 
 export const HTTP_INTERVALS: ReadonlyArray<number> = [1, 5, 15, 30, 60]
@@ -89,7 +89,7 @@ export class SaveMonitor extends Command.Service<SaveMonitor>()("monitors/SaveMo
   static readonly layer = this.toLayer(({ id, teamId, browser, device, ...rest }) => {
     const patch: MonitorPatch = {
       ...rest,
-      ...(browser !== undefined && device !== undefined ? { journeySettings: { browser, device } } : {}),
+      ...(browser !== undefined && device !== undefined ? { autoTestSettings: { browser, device } } : {}),
     }
     return Effect.tryPromise({ try: () => updateMonitor(id, patch), catch: (cause) => apiError(cause, "Couldn't save the monitor") }).pipe(
       Effect.tap(() => Effect.all([MonitorDetailQuery.invalidate({ id }), Monitors.invalidate({ teamId })])),
@@ -168,17 +168,17 @@ const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 const every = (minutes: number): string => (minutes === 60 ? "hour" : `${minutes} minutes`)
 
 const describeCheck = (kind: MonitorDetail["kind"], check: CheckRow): string => {
-  if (check.success) return kind === "journey" ? "Passed" : `HTTP ${check.statusCode ?? ""}`.trim()
+  if (check.success) return kind === "auto_test" ? "Passed" : `HTTP ${check.statusCode ?? ""}`.trim()
   return check.errorMessage ?? (check.errorTag ?? "Failed")
 }
 
 /** The tabs a kind of monitor has, in order. */
 export const tabsFor = (kind: MonitorDetail["kind"]): ReadonlyArray<MonitorTab> =>
-  kind === "journey" ? ["overview", "runs", "script", "settings"] : ["overview", "runs", "settings"]
+  kind === "auto_test" ? ["overview", "runs", "script", "settings"] : ["overview", "runs", "settings"]
 
 const TAB_LABELS = (kind: MonitorDetail["kind"]): Record<MonitorTab, string> => ({
   overview: "Overview",
-  runs: kind === "journey" ? "Runs" : "Checks",
+  runs: kind === "auto_test" ? "Runs" : "Checks",
   script: "Script",
   settings: "Settings",
 })
@@ -209,12 +209,12 @@ export const MonitorPageNoDeps = Html.component({
   queries: {
     monitor: { query: MonitorDetailQuery, args: ({ props }) => ({ id: props.id }) },
     history: { query: CheckHistory, args: ({ props }) => ({ monitorId: props.id }) },
-    options: { query: JourneyOptionsQuery, args: () => ({}) },
+    options: { query: AutoTestOptionsQuery, args: () => ({}) },
     run: {
-      query: JourneyRunQuery,
+      query: AutoTestRunQuery,
       args: ({ props, queries }) => {
         const monitor = queries.monitor
-        if (!AsyncResult.isSuccess(monitor) || monitor.value.kind !== "journey" || props.tab !== "runs") return undefined
+        if (!AsyncResult.isSuccess(monitor) || monitor.value.kind !== "auto_test" || props.tab !== "runs") return undefined
         const history = queries.history
         const checkId = props.checkId ?? (AsyncResult.isSuccess(history) ? history.value[0]?.id : undefined)
         return checkId === undefined ? undefined : { checkId }
@@ -265,14 +265,14 @@ export const MonitorPageNoDeps = Html.component({
       const m = monitor.value
       const name = ($.model.draftName ?? m.name).trim()
       if (name === "" || name.length > 80) return $.evolve({ error: "Give the monitor a name (up to 80 characters)." })
-      const journey = m.kind === "journey"
+      const autoTest = m.kind === "auto_test"
       return $.evolve({ error: null }).run(SaveMonitor.make({
         id: $.props.id,
         teamId: $.props.teamId,
         name,
         intervalMinutes: $.model.draftInterval ?? m.intervalMinutes,
-        ...(journey
-          ? { browser: $.model.draftBrowser ?? m.journeySettings?.browser ?? "chromium", device: $.model.draftDevice ?? m.journeySettings?.device ?? "desktop" }
+        ...(autoTest
+          ? { browser: $.model.draftBrowser ?? m.autoTestSettings?.browser ?? "chromium", device: $.model.draftDevice ?? m.autoTestSettings?.device ?? "desktop" }
           : { url: ($.model.draftUrl ?? m.url).trim() }),
       }))
     },
@@ -314,7 +314,7 @@ export const MonitorPageNoDeps = Html.component({
     }
     const monitor = monitorResult.value
     const kind = monitor.kind
-    const journey = kind === "journey"
+    const autoTest = kind === "auto_test"
     const tabs = tabsFor(kind)
     const tab = tabs.includes(h.props.tab) ? h.props.tab : "overview"
     const history = AsyncResult.isSuccess(h.queries.history) ? h.queries.history.value : []
@@ -331,7 +331,7 @@ export const MonitorPageNoDeps = Html.component({
     const header = sx(h.div, styles.header).children(
       sx(h.div, styles.titleRow).children(
         sx(h.h2, styles.name).children(monitor.name),
-        Badge(h, "outline").children(journey ? "Auto test" : "HTTP"),
+        Badge(h, "outline").children(autoTest ? "Auto test" : "HTTP"),
         StatusBadge(h, status),
       ),
       sx(h.div, styles.actions).children(
@@ -352,7 +352,7 @@ export const MonitorPageNoDeps = Html.component({
     })
 
     const messages = [
-      running && journey
+      running && autoTest
         ? sx(h.p.attr("role", "status"), styles.running).children("Running the auto test in a real browser… this can take up to a couple of minutes.")
         : null,
       model.error === null ? null : sx(h.p.attr("role", "alert"), fieldStyles.error).children(model.error),
@@ -382,10 +382,10 @@ export const MonitorPageNoDeps = Html.component({
 
     const overview = sx(h.div, styles.panel).children(
       sx(h.div, styles.grid).children(
-        stat(journey ? "Starts at" : "URL", monitor.url, true),
+        stat(autoTest ? "Starts at" : "URL", monitor.url, true),
         stat("Runs every", every(monitor.intervalMinutes)),
-        journey && monitor.journeySettings !== undefined
-          ? stat("Browser", `${monitor.journeySettings.browser} · ${monitor.journeySettings.device}`)
+        autoTest && monitor.autoTestSettings !== undefined
+          ? stat("Browser", `${monitor.autoTestSettings.browser} · ${monitor.autoTestSettings.device}`)
           : stat("Timeout", seconds(monitor.timeoutMs)),
         stat("Recent results", history.length === 0 ? "—" : `${passed}/${history.length} passed`),
       ),
@@ -401,14 +401,14 @@ export const MonitorPageNoDeps = Html.component({
                 sx(h.span, styles.when).children(`in ${seconds(latest.latencyMs)}`),
               ),
               latest.success ? null : sx(h.p, styles.lastError).children(describeCheck(kind, latest)),
-              journey ? sx(h.a.attr("href", runHref(latest.id)), styles.link).children("See this run step by step →") : null,
+              autoTest ? sx(h.a.attr("href", runHref(latest.id)), styles.link).children("See this run step by step →") : null,
             ),
         ),
       ),
       history.length <= 1 ? null : Card(h).children(
         CardHeader(h).children(CardTitle(h).children("Recent checks")),
         CardContent(h).children(
-          historyRows(history.slice(0, 5), journey, undefined),
+          historyRows(history.slice(0, 5), autoTest, undefined),
           sx(h.a.attr("href", tabHref("runs")), styles.link).children(`All ${labels.runs.toLowerCase()} →`),
         ),
       ),
@@ -418,27 +418,27 @@ export const MonitorPageNoDeps = Html.component({
     const shownCheckId = h.props.checkId ?? latest?.id
     const runResult = h.queries.run
     const runs = sx(h.div, styles.panel).children(
-      journey
+      autoTest
         ? Card(h).children(
           CardHeader(h).children(CardTitle(h).children(h.props.checkId === undefined || h.props.checkId === latest?.id ? "Latest run" : "Selected run")),
           CardContent(h).children(
             shownCheckId === undefined
               ? sx(h.p, styles.muted).children(historyLoaded ? "No runs yet. Use Run now to try it." : "Loading…")
               : AsyncResult.isSuccess(runResult)
-              ? JourneyRunView(h, runResult.value)
+              ? AutoTestRunView(h, runResult.value)
               : sx(h.p, styles.muted).children(runResult._tag === "Failure" ? "This run's details aren't available." : "Loading the run…"),
           ),
         )
         : null,
       Card(h).children(
         CardHeader(h).children(
-          CardTitle(h).children(journey ? "All runs" : "All checks"),
-          journey ? CardDescription(h).children("Choose a run to see it step by step.") : null,
+          CardTitle(h).children(autoTest ? "All runs" : "All checks"),
+          autoTest ? CardDescription(h).children("Choose a run to see it step by step.") : null,
         ),
         CardContent(h).children(
           history.length === 0
             ? sx(h.p, styles.muted).children(historyLoaded ? "No checks yet." : "Loading checks…")
-            : historyRows(history, journey, shownCheckId),
+            : historyRows(history, autoTest, shownCheckId),
         ),
       ),
     )
@@ -476,13 +476,13 @@ export const MonitorPageNoDeps = Html.component({
               sx(h.input.attr("name", "name").attr("maxlength", "80").value(model.draftName ?? monitor.name)
                 .on("input", (payload) => MonitorPageMessage.UpdatedDraftName({ value: payload.value })), fieldStyles.input),
             ),
-            journey
-              ? JourneySettingsFields(h, {
-                browsers: options?.browsers ?? [model.draftBrowser ?? monitor.journeySettings?.browser ?? "chromium"],
-                browser: model.draftBrowser ?? monitor.journeySettings?.browser ?? "chromium",
-                device: model.draftDevice ?? monitor.journeySettings?.device ?? "desktop",
+            autoTest
+              ? AutoTestSettingsFields(h, {
+                browsers: options?.browsers ?? [model.draftBrowser ?? monitor.autoTestSettings?.browser ?? "chromium"],
+                browser: model.draftBrowser ?? monitor.autoTestSettings?.browser ?? "chromium",
+                device: model.draftDevice ?? monitor.autoTestSettings?.device ?? "desktop",
                 intervalMinutes: model.draftInterval ?? monitor.intervalMinutes,
-                intervals: JOURNEY_INTERVALS,
+                intervals: AUTO_TEST_INTERVALS,
                 onBrowser: (value) => MonitorPageMessage.SelectedDraftBrowser({ value }),
                 onDevice: (value) => MonitorPageMessage.SelectedDraftDevice({ value }),
                 onInterval: (value) => MonitorPageMessage.SelectedDraftInterval({ value }),
@@ -553,6 +553,6 @@ export const MonitorPage = Component.provide(MonitorPageNoDeps, [
   DeleteMonitor.layer,
   MonitorDetailQuery.layer,
   CheckHistory.layer,
-  JourneyOptionsQuery.layer,
-  JourneyRunQuery.layer,
+  AutoTestOptionsQuery.layer,
+  AutoTestRunQuery.layer,
 ])

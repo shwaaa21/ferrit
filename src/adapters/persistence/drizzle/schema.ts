@@ -96,7 +96,7 @@ export const monitors = pgTable(
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id),
-    /** `http` or `journey`. */
+    /** `http` or `auto_test`. */
     kind: text("kind").notNull().default("http"),
     name: text("name").notNull(),
     url: text("url").notNull(),
@@ -104,10 +104,10 @@ export const monitors = pgTable(
     timeoutMs: integer("timeout_ms").notNull(),
     expectedStatus: text("expected_status"),
     headersJson: text("headers_json"),
-    /** Journey monitors: the script source. */
+    /** Auto tests: the script source. */
     script: text("script"),
-    /** Journey monitors: browser, device and blocked requests, as JSON. */
-    journeySettingsJson: text("journey_settings_json"),
+    /** Auto tests: browser, device and blocked requests, as JSON. */
+    autoTestSettingsJson: text("auto_test_settings_json"),
     paused: boolean("paused").notNull().default(false),
     lastCheckAt: text("last_check_at"),
     lastStatus: text("last_status"),
@@ -170,9 +170,9 @@ export const alertNotifications = pgTable(
   (t) => [index("idx_alert_notifications_monitor_id").on(t.monitorId, t.sentAt)],
 )
 
-/** A journey check's step-by-step result (screenshots without their images), keyed by its check. */
-export const journeyRuns = pgTable(
-  "journey_runs",
+/** An auto test check's step-by-step result (screenshots without their images), keyed by its check. */
+export const autoTestRuns = pgTable(
+  "auto_test_runs",
   {
     checkId: text("check_id")
       .primaryKey()
@@ -182,12 +182,12 @@ export const journeyRuns = pgTable(
       .references(() => monitors.id, { onDelete: "cascade" }),
     resultJson: text("result_json").notNull(),
   },
-  (t) => [index("idx_journey_runs_monitor_id").on(t.monitorId)],
+  (t) => [index("idx_auto_test_runs_monitor_id").on(t.monitorId)],
 )
 
-/** Screenshot images for a journey check, by position. Base64 PNG for now; moves to object storage with the production runner (J5). */
-export const journeyScreenshots = pgTable(
-  "journey_screenshots",
+/** Screenshot images for an auto test check, by position. Base64 PNG for now; moves to object storage with the production runner (J5). */
+export const autoTestScreenshots = pgTable(
+  "auto_test_screenshots",
   {
     checkId: text("check_id")
       .notNull()

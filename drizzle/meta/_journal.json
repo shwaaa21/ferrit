@@ -15,6 +15,13 @@
       "when": 1796927233219,
       "tag": "0001_journey_monitors",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796929059490,
+      "tag": "0002_auto_tests",
+      "breakpoints": true
     }
   ]
 }

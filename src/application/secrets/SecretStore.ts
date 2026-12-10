@@ -1,7 +1,7 @@
 import { Context, DateTime, Effect, Layer, Redacted } from "effect"
 import type { RepositoryError } from "../../domain/errors.ts"
 
-// Team secrets for journeys ({{secret.NAME}}). Values can be written, removed
+// Team secrets for auto tests ({{secret.NAME}}). Values can be written, removed
 // and resolved for a run, but never listed: the API and UI only ever see names.
 // The Drizzle adapter encrypts values at rest.
 

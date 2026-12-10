@@ -2,10 +2,10 @@ import { existsSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Effect, Exit, ManagedRuntime } from "effect"
 import { chromium, firefox, webkit } from "playwright"
-import { BrowserRunner, type BrowserName, type RunOptions } from "../../src/application/journey/BrowserRunner.ts"
+import { BrowserRunner, type BrowserName, type RunOptions } from "../../src/application/autotest/BrowserRunner.ts"
 import { PlaywrightBrowserRunner, type PlaywrightRunnerConfig } from "../../src/adapters/browser/PlaywrightBrowserRunner.ts"
-import { parseJourneyScript } from "../../src/domain/journey/parseJourneyScript.ts"
-import type { JourneyResult } from "../../src/domain/journey/JourneyResult.ts"
+import { parseAutoTestScript } from "../../src/domain/autotest/parseAutoTestScript.ts"
+import type { AutoTestResult } from "../../src/domain/autotest/AutoTestResult.ts"
 import { startFixtureSite, type FixtureSite } from "./fixtureSite.ts"
 
 // Runner options that need a real browser: concurrency and engine choice.
@@ -40,11 +40,11 @@ const withRunner = async <A>(config: PlaywrightRunnerConfig, use: (runtime: Mana
 
 const runWith = (runtime: ManagedRuntime.ManagedRuntime<BrowserRunner, never>, source: string, options: RunOptions = {}) =>
   runtime.runPromiseExit(Effect.gen(function*() {
-    const parsed = parseJourneyScript(source.replaceAll("SITE", site.url))
+    const parsed = parseAutoTestScript(source.replaceAll("SITE", site.url))
     return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, blockPrivateNetwork: false, ...options })
   }))
 
-const passed = (exit: Exit.Exit<JourneyResult, unknown>): JourneyResult => {
+const passed = (exit: Exit.Exit<AutoTestResult, unknown>): AutoTestResult => {
   if (!Exit.isSuccess(exit)) throw new Error(`run failed: ${JSON.stringify(exit.cause)}`)
   return exit.value
 }
@@ -52,7 +52,7 @@ const passed = (exit: Exit.Exit<JourneyResult, unknown>): JourneyResult => {
 const ONE_SECOND = `Go to SITE\nWait 1 second`
 
 describe("runner concurrency", { timeout: 60_000 }, () => {
-  it("runs up to maxConcurrentRuns journeys at once", async () => {
+  it("runs up to maxConcurrentRuns auto tests at once", async () => {
     await withRunner({ maxConcurrentRuns: 3 }, async (runtime) => {
       await runWith(runtime, `Go to SITE`) // start the browser first so it isn't timed
       const started = Date.now()
@@ -84,7 +84,7 @@ describe("runner concurrency", { timeout: 60_000 }, () => {
 })
 
 describe("browser choice", { timeout: 60_000 }, () => {
-  it("records which browser ran the journey", async () => {
+  it("records which browser ran the auto test", async () => {
     await withRunner({}, async (runtime) => {
       expect(passed(await runWith(runtime, `Go to SITE`)).browser).toMatch(/^chromium \d+\./)
     })
@@ -98,7 +98,7 @@ describe("browser choice", { timeout: 60_000 }, () => {
   })
 
   for (const name of ["firefox", "webkit"] as const) {
-    it.skipIf(!installed(name))(`runs a journey in ${name}`, async () => {
+    it.skipIf(!installed(name))(`runs an auto test in ${name}`, async () => {
       await withRunner({ browsers: [name] }, async (runtime) => {
         const result = passed(await runWith(runtime, `Go to SITE/login
 Type "me@example.com" into "Email"

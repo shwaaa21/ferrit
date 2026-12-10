@@ -1,7 +1,7 @@
 import { and, eq, isNull, lte, sql } from "drizzle-orm"
 import { DateTime, Effect, Layer, Option } from "effect"
 import { Monitor, monitorKind } from "../../../domain/Monitor.ts"
-import type { JourneySettings } from "../../../domain/journey/JourneySettings.ts"
+import type { AutoTestSettings } from "../../../domain/autotest/AutoTestSettings.ts"
 import type { IntervalMinutes } from "../../../domain/Monitor.ts"
 import { NotFound, RepositoryError } from "../../../domain/errors.ts"
 import { MonitorRepository } from "../../../application/MonitorRepository.ts"
@@ -23,9 +23,9 @@ const parseHeaders = (json: string | null, monitorId: string): Record<string, st
   }
 }
 
-const parseSettings = (json: string, monitorId: string): JourneySettings => {
+const parseSettings = (json: string, monitorId: string): AutoTestSettings => {
   try {
-    return JSON.parse(json) as JourneySettings
+    return JSON.parse(json) as AutoTestSettings
   } catch (cause) {
     throw new RepositoryError({ cause, operation: `MonitorRepository.parseSettings ${monitorId}` })
   }
@@ -36,11 +36,11 @@ const toMonitor = (row: MonitorRow): Monitor =>
     id: row.id,
     teamId: row.teamId,
     createdByUserId: row.createdByUserId,
-    kind: row.kind === "journey" ? "journey" : "http",
+    kind: row.kind === "auto_test" ? "auto_test" : "http",
     name: row.name,
     url: row.url,
     ...(row.script !== null ? { script: row.script } : {}),
-    ...(row.journeySettingsJson !== null ? { journeySettings: parseSettings(row.journeySettingsJson, row.id) } : {}),
+    ...(row.autoTestSettingsJson !== null ? { autoTestSettings: parseSettings(row.autoTestSettingsJson, row.id) } : {}),
     intervalMinutes: row.intervalMinutes as IntervalMinutes,
     timeoutMs: row.timeoutMs,
     ...(row.expectedStatus !== null ? { expectedStatus: row.expectedStatus } : {}),
@@ -62,7 +62,7 @@ const toRow = (monitor: Monitor) => ({
   name: monitor.name,
   url: monitor.url,
   script: monitor.script ?? null,
-  journeySettingsJson: monitor.journeySettings !== undefined ? JSON.stringify(monitor.journeySettings) : null,
+  autoTestSettingsJson: monitor.autoTestSettings !== undefined ? JSON.stringify(monitor.autoTestSettings) : null,
   intervalMinutes: monitor.intervalMinutes,
   timeoutMs: monitor.timeoutMs,
   expectedStatus: monitor.expectedStatus ?? null,

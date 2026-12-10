@@ -61,7 +61,7 @@ describe("ModelProviders", () => {
     const { model, requests } = makeFakeLanguageModel([replyText("Go to https://shop.example.com")])
     const feature = Effect.gen(function*() {
       const llm = yield* LanguageModel
-      const reply = yield* llm.respond({ system: "Write a journey.", messages: [{ role: "user", content: [{ type: "text", text: "Open the shop" }] }], tools: [], maxOutputTokens: 1000 })
+      const reply = yield* llm.respond({ system: "Write an auto test.", messages: [{ role: "user", content: [{ type: "text", text: "Open the shop" }] }], tools: [], maxOutputTokens: 1000 })
       return reply.content
     })
     const content = await Effect.runPromise(feature.pipe(Effect.provideService(LanguageModel, model)))

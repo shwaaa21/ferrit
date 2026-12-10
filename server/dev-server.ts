@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { Effect } from "effect"
 import { startTicker, tickerConfigFromEnv } from "../src/cron/ticker.ts"
-import { journeyOptionsFromEnv, startServer } from "../src/adapters/http/server.ts"
+import { autoTestOptionsFromEnv, startServer } from "../src/adapters/http/server.ts"
 
 /**
  * Dev API entry: `npm run dev:api` (plus `npm run dev` for the UI).
@@ -44,7 +44,7 @@ const server = await startServer({
   databaseUrl: requireEnv("DATABASE_URL"),
   secret: requireEnv("BETTER_AUTH_SECRET"),
   baseURL: publicUrl,
-  ...journeyOptionsFromEnv(process.env),
+  ...autoTestOptionsFromEnv(process.env),
 })
 console.log(`[ferrit] api listening on ${server.baseUrl} (public ${publicUrl})`)
 

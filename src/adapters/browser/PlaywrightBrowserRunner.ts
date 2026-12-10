@@ -1,13 +1,13 @@
 import { chromium, firefox, webkit, type Browser, type BrowserType } from "playwright"
 import { Effect, Layer, Semaphore } from "effect"
-import { BROWSER_LABELS, BrowserRunner, resolveRunOptions, type BrowserName } from "../../application/journey/BrowserRunner.ts"
+import { BROWSER_LABELS, BrowserRunner, resolveRunOptions, type BrowserName } from "../../application/autotest/BrowserRunner.ts"
 import { RunnerError } from "../../domain/errors.ts"
-import { runJourney } from "./runJourney.ts"
+import { runAutoTest } from "./runAutoTest.ts"
 
 export interface PlaywrightRunnerConfig {
-  /** Engines this runner offers. Each starts the first time a journey needs it. Default: chromium only. */
+  /** Engines this runner offers. Each starts the first time an auto test needs it. Default: chromium only. */
   readonly browsers?: ReadonlyArray<BrowserName>
-  /** Journeys running at once; more wait their turn. Default 1. Size it to the machine (about 1 per CPU core and 1 GB of memory). */
+  /** AutoTests running at once; more wait their turn. Default 1. Size it to the machine (about 1 per CPU core and 1 GB of memory). */
   readonly maxConcurrentRuns?: number
   /** Show browser windows (local debugging). Default false. */
   readonly headless?: boolean
@@ -71,8 +71,8 @@ export const PlaywrightBrowserRunner = {
               Effect.gen(function*() {
                 const browser = yield* browserFor(resolved.browser)
                 return yield* Effect.tryPromise({
-                  try: (signal) => runJourney(browser, script, resolved, { now, random, signal }),
-                  catch: (cause) => new RunnerError({ message: "The journey runner failed.", cause }),
+                  try: (signal) => runAutoTest(browser, script, resolved, { now, random, signal }),
+                  catch: (cause) => new RunnerError({ message: "The test runner failed.", cause }),
                 })
               }),
             )

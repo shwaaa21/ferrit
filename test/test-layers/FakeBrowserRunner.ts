@@ -1,11 +1,11 @@
 import { Effect, Layer } from "effect"
-import { BrowserRunner, type RunOptions } from "../../src/application/journey/BrowserRunner.ts"
+import { BrowserRunner, type RunOptions } from "../../src/application/autotest/BrowserRunner.ts"
 import type { RunnerError } from "../../src/domain/errors.ts"
-import type { JourneyResult } from "../../src/domain/journey/JourneyResult.ts"
-import type { JourneyScript } from "../../src/domain/journey/JourneyScript.ts"
+import type { AutoTestResult } from "../../src/domain/autotest/AutoTestResult.ts"
+import type { AutoTestScript } from "../../src/domain/autotest/AutoTestScript.ts"
 
 /** A passing result for `script`, every action passed. */
-export const passedResult = (script: JourneyScript, durationMs = 1234): JourneyResult => ({
+export const passedResult = (script: AutoTestScript, durationMs = 1234): AutoTestResult => ({
   status: "passed",
   browser: "chromium 1.0",
   startedAt: "2026-02-01T00:10:00.000Z",
@@ -22,7 +22,7 @@ export const passedResult = (script: JourneyScript, durationMs = 1234): JourneyR
 })
 
 /** A result failing at `line` with `error`, with a failure screenshot. */
-export const failedResult = (line: number, error: string): JourneyResult => ({
+export const failedResult = (line: number, error: string): AutoTestResult => ({
   status: "failed",
   browser: "chromium 1.0",
   startedAt: "2026-02-01T00:10:00.000Z",
@@ -36,9 +36,9 @@ export const failedResult = (line: number, error: string): JourneyResult => ({
 
 /** A BrowserRunner that records each run and answers with `respond`. */
 export const makeFakeBrowserRunner = (
-  respond: (script: JourneyScript, options: RunOptions) => Effect.Effect<JourneyResult, RunnerError>,
+  respond: (script: AutoTestScript, options: RunOptions) => Effect.Effect<AutoTestResult, RunnerError>,
 ) => {
-  const calls: Array<{ readonly script: JourneyScript; readonly options: RunOptions }> = []
+  const calls: Array<{ readonly script: AutoTestScript; readonly options: RunOptions }> = []
   const layer = Layer.succeed(
     BrowserRunner,
     BrowserRunner.of({

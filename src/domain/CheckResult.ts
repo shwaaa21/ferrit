@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const CheckErrorKind = Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch", "JourneyFailed"])
+export const CheckErrorKind = Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch", "AutoTestFailed"])
 export type CheckErrorKind = typeof CheckErrorKind.Type
 
 export class CheckResult extends Schema.Class<CheckResult>("CheckResult")({

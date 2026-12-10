@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Effect, ManagedRuntime, Redacted } from "effect"
-import { BrowserRunner, type RunOptions } from "../../src/application/journey/BrowserRunner.ts"
+import { BrowserRunner, type RunOptions } from "../../src/application/autotest/BrowserRunner.ts"
 import { PlaywrightBrowserRunner } from "../../src/adapters/browser/PlaywrightBrowserRunner.ts"
-import { parseJourneyScript } from "../../src/domain/journey/parseJourneyScript.ts"
-import { hasErrors } from "../../src/domain/journey/JourneyScript.ts"
-import type { ActionResult, JourneyResult } from "../../src/domain/journey/JourneyResult.ts"
+import { parseAutoTestScript } from "../../src/domain/autotest/parseAutoTestScript.ts"
+import { hasErrors } from "../../src/domain/autotest/AutoTestScript.ts"
+import type { ActionResult, AutoTestResult } from "../../src/domain/autotest/AutoTestResult.ts"
 import { startFixtureSite, type FixtureSite } from "./fixtureSite.ts"
 
 // Real Chromium against the local fixture site: every runner principle in
-// docs/journeys.md §5 has a test here. Short timeouts keep failures quick.
+// docs/auto-tests.md §5 has a test here. Short timeouts keep failures quick.
 
 let site: FixtureSite
 const runtime = ManagedRuntime.make(PlaywrightBrowserRunner.layer({ now: () => new Date("2026-12-10T10:00:00Z"), random: () => 0.5 }))
@@ -21,20 +21,20 @@ afterAll(async () => {
   await site.close()
 })
 
-const run = (source: string, options: RunOptions = {}): Promise<JourneyResult> => {
-  const parsed = parseJourneyScript(source.replaceAll("SITE", site.url))
+const run = (source: string, options: RunOptions = {}): Promise<AutoTestResult> => {
+  const parsed = parseAutoTestScript(source.replaceAll("SITE", site.url))
   if (hasErrors(parsed)) throw new Error(`script doesn't parse: ${JSON.stringify(parsed.issues)}`)
   return runtime.runPromise(Effect.gen(function*() {
     return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, blockPrivateNetwork: false, ...options })
   }))
 }
 
-const actions = (result: JourneyResult): ReadonlyArray<ActionResult> => result.steps.flatMap((step) => step.actions)
-const failure = (result: JourneyResult): ActionResult | undefined => actions(result).find((a) => a.status === "failed")
-const notes = (result: JourneyResult): ReadonlyArray<string> => actions(result).flatMap((a) => a.notes)
+const actions = (result: AutoTestResult): ReadonlyArray<ActionResult> => result.steps.flatMap((step) => step.actions)
+const failure = (result: AutoTestResult): ActionResult | undefined => actions(result).find((a) => a.status === "failed")
+const notes = (result: AutoTestResult): ReadonlyArray<string> => actions(result).flatMap((a) => a.notes)
 
 describe("PlaywrightBrowserRunner", { timeout: 30_000 }, () => {
-  it("runs a whole shopping journey by visible names", async () => {
+  it("runs a whole shopping auto test by visible names", async () => {
     const result = await run(`
 # Find a product
 Go to SITE
@@ -211,16 +211,16 @@ Expect not to see "Wrong password"`, { secrets: new Map([["PASSWORD", Redacted.m
     expect(String(site.received.get("/headers")?.["user-agent"])).toContain("Mobile")
   })
 
-  it("stops a journey that runs past its time limit", async () => {
+  it("stops an auto test that runs past its time limit", async () => {
     const result = await run(`Go to SITE\nWait 5 seconds\nReload`, { runTimeoutMs: 2_000 })
     expect(result.status).toBe("failed")
-    expect(failure(result)?.error).toBe("the journey took longer than its 2s limit, so it was stopped here.")
+    expect(failure(result)?.error).toBe("the auto test took longer than its 2s limit, so it was stopped here.")
     expect(actions(result).at(-1)?.status).toBe("skipped")
   })
 
   it("refuses private network addresses unless allowed", async () => {
     const result = await run(`Go to SITE`, { blockPrivateNetwork: true })
-    expect(failure(result)?.error).toBe(`${site.url}/ is a private network address, which journeys aren't allowed to visit.`)
+    expect(failure(result)?.error).toBe(`${site.url}/ is a private network address, which auto tests aren't allowed to visit.`)
   })
 
   it("takes named screenshots", async () => {

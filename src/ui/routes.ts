@@ -8,15 +8,15 @@ export const MonitorStatusFilter = Schema.Literals(["all", "up", "down", "paused
 export type MonitorStatusFilter = typeof MonitorStatusFilter.Type
 
 /** The monitor list's tabs. */
-export const MonitorKindFilter = Schema.Literals(["all", "journey", "http"])
+export const MonitorKindFilter = Schema.Literals(["all", "auto_test", "http"])
 export type MonitorKindFilter = typeof MonitorKindFilter.Type
 
 /** A monitor page's tabs. HTTP monitors have no Script tab; "runs" is labelled Checks for them. */
 export const MonitorTab = Schema.Literals(["overview", "runs", "script", "settings"])
 export type MonitorTab = typeof MonitorTab.Type
 
-export const NewJourneyTab = Schema.Literals(["script", "settings"])
-export type NewJourneyTab = typeof NewJourneyTab.Type
+export const NewAutoTestTab = Schema.Literals(["script", "settings"])
+export type NewAutoTestTab = typeof NewAutoTestTab.Type
 
 export const SettingsTab = Schema.Literals(["secrets", "runner"])
 export type SettingsTab = typeof SettingsTab.Type
@@ -48,7 +48,7 @@ export const AppRoute = Route.union({
     params: { id: Schema.String },
     search: { tab: tab(MonitorTab, "overview"), check: Schema.optional(Schema.String) },
   }),
-  NewJourney: Route.make("/auto-tests/new", { search: { tab: tab(NewJourneyTab, "script") } }),
+  NewAutoTest: Route.make("/auto-tests/new", { search: { tab: tab(NewAutoTestTab, "script") } }),
   Teams: Route.make("/teams"),
   Settings: Route.make("/settings", { search: { tab: tab(SettingsTab, "secrets") } }),
   NotFound: Route.make("/*"),

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "playwright"
 
-// `Accept cookies` / `Reject cookies` (docs/journeys.md §5.8): a curated list of
+// `Accept cookies` / `Reject cookies` (docs/auto-tests.md §5.8): a curated list of
 // consent managers, matched by their stable button ids/attributes, clicked with
 // a real (trusted) click. Then a narrow fallback by exact button wording. The
 // runner never answers a banner unless the script says to.

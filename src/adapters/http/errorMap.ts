@@ -44,7 +44,7 @@ export const toHttpError = (error: unknown): HttpError => {
       // Ferrit's own runner failed (not the monitored site); the message is ours, not a cause.
       return {
         status: 503,
-        body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The journey runner is unavailable" },
+        body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The test runner is unavailable" },
       }
     case "RepositoryError":
       return { status: 500, body: { tag: "InternalError", message: "Internal error" } }

@@ -17,8 +17,8 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait db",
     "db:migrate": "node scripts/db-migrate.ts",
-    "journey:run": "node scripts/journey-run.ts",
-    "journey:fixture": "node scripts/fixture-site.ts",
+    "autotest:run": "node scripts/autotest-run.ts",
+    "autotest:fixture": "node scripts/fixture-site.ts",
     "db:psql": "docker compose exec db psql -U ferrit ferrit"
   },
   "dependencies": {

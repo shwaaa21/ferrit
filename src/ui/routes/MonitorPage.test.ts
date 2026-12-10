@@ -3,15 +3,15 @@ import { Component, Router } from "@effect/ui"
 import { HtmlServer } from "@effect/ui/html"
 import { Story } from "@effect/ui/testing"
 import { Effect } from "effect"
-import { CheckHistory, JourneyOptionsQuery, JourneyRunQuery, MonitorDetailQuery } from "../api/journeyQueries.ts"
-import type { CheckRow, JourneyRun, MonitorDetail } from "../api/journeys.ts"
+import { CheckHistory, AutoTestOptionsQuery, AutoTestRunQuery, MonitorDetailQuery } from "../api/autoTestQueries.ts"
+import type { CheckRow, AutoTestRun, MonitorDetail } from "../api/autoTests.ts"
 import { DeleteMonitor, MonitorPageMessage, MonitorPageNoDeps, RunCheck, SaveMonitor, tabsFor } from "./MonitorPage.ts"
 import { AppRoute, type MonitorTab } from "../routes.ts"
 
-const journey: MonitorDetail = {
+const autoTest: MonitorDetail = {
   id: "m1",
   teamId: "t1",
-  kind: "journey",
+  kind: "auto_test",
   name: "Checkout",
   url: "https://shop.example.com",
   intervalMinutes: 15,
@@ -20,7 +20,7 @@ const journey: MonitorDetail = {
   lastStatus: "down",
   lastCheckAt: "2026-12-10T10:00:00.000Z",
   script: 'Go to https://shop.example.com\nClick "Pay"',
-  journeySettings: { browser: "webkit", device: "mobile" },
+  autoTestSettings: { browser: "webkit", device: "mobile" },
 }
 
 const http: MonitorDetail = {
@@ -36,11 +36,11 @@ const http: MonitorDetail = {
 }
 
 const history: ReadonlyArray<CheckRow> = [
-  { id: "c2", checkedAt: "2026-12-10T10:00:00.000Z", success: false, latencyMs: 2100, errorTag: "JourneyFailed", errorMessage: 'Failed at line 2 after 2.1s: couldn\'t find "Pay" on the page.' },
+  { id: "c2", checkedAt: "2026-12-10T10:00:00.000Z", success: false, latencyMs: 2100, errorTag: "AutoTestFailed", errorMessage: 'Failed at line 2 after 2.1s: couldn\'t find "Pay" on the page.' },
   { id: "c1", checkedAt: "2026-12-10T09:45:00.000Z", success: true, latencyMs: 1500 },
 ]
 
-const run: JourneyRun = {
+const run: AutoTestRun = {
   checkId: "c2",
   monitorId: "m1",
   result: {
@@ -64,8 +64,8 @@ const renderPage = async (monitor: MonitorDetail, tab: MonitorTab, checkId?: str
   const Page = Component.provide(MonitorPageNoDeps, [
     MonitorDetailQuery.toLayer(() => Effect.succeed(monitor)),
     CheckHistory.toLayer(() => Effect.succeed(history)),
-    JourneyRunQuery.toLayer(({ checkId: id }) => id === "c2" ? Effect.succeed(run) : Effect.never),
-    JourneyOptionsQuery.toLayer(() => Effect.succeed(options)),
+    AutoTestRunQuery.toLayer(({ checkId: id }) => id === "c2" ? Effect.succeed(run) : Effect.never),
+    AutoTestOptionsQuery.toLayer(() => Effect.succeed(options)),
     RunCheck.layer,
     SaveMonitor.layer,
     DeleteMonitor.layer,
@@ -80,12 +80,12 @@ const activeTab = (html: string): string | undefined => /<a[^>]*data-tab="(\w+)"
 
 describe("MonitorPage tabs (rendered)", () => {
   it("gives auto tests Overview, Runs, Script and Settings, and HTTP monitors Overview, Checks and Settings", () => {
-    expect(tabsFor("journey")).toEqual(["overview", "runs", "script", "settings"])
+    expect(tabsFor("auto_test")).toEqual(["overview", "runs", "script", "settings"])
     expect(tabsFor("http")).toEqual(["overview", "runs", "settings"])
   })
 
   it("shows the overview: details, the last check and recent checks", async () => {
-    const html = await renderPage(journey, "overview")
+    const html = await renderPage(autoTest, "overview")
     expect(activeTab(html)).toBe("overview")
     for (const text of ["Checkout", ">Auto test<", "Run now", "webkit · mobile", "1/2 passed", "Last check", 'couldn\'t find "Pay" on the page.', "See this run step by step"]) {
       expect(html).toContain(text)
@@ -94,23 +94,23 @@ describe("MonitorPage tabs (rendered)", () => {
   })
 
   it("shows the latest run step by step, and a chosen run from the URL", async () => {
-    const latest = await renderPage(journey, "runs")
+    const latest = await renderPage(autoTest, "runs")
     expect(activeTab(latest)).toBe("runs")
     expect(latest).toContain("Latest run")
     expect(latest).toContain('aria-label="Auto test run"')
     expect(latest).toContain('href="/monitors/m1?tab=runs&amp;check=c1"')
-    const chosen = await renderPage(journey, "runs", "c1")
+    const chosen = await renderPage(autoTest, "runs", "c1")
     expect(chosen).toContain("Selected run")
   })
 
   it("shows the script on its own tab", async () => {
-    const html = await renderPage(journey, "script")
+    const html = await renderPage(autoTest, "script")
     expect(html).toContain('aria-label="Auto test script"')
     expect(html).toContain("Edit script")
   })
 
   it("puts settings, pausing and deleting on the Settings tab", async () => {
-    const html = await renderPage(journey, "settings")
+    const html = await renderPage(autoTest, "settings")
     for (const text of ['aria-label="Monitor settings"', "Save settings", "Running on schedule", "Pause", "Delete monitor"]) {
       expect(html).toContain(text)
     }
@@ -134,9 +134,9 @@ describe("MonitorPage (logic)", () => {
   story("edits the script and saves only the script", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "script" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedEditScript())
-      assert.strictEqual(s.model.draftScript, journey.script)
+      assert.strictEqual(s.model.draftScript, autoTest.script)
       s.send(MonitorPageMessage.UpdatedDraftScript({ value: 'Go to https://shop.example.com\nClick "Pay now"' }))
       s.send(MonitorPageMessage.ClickedSaveScript()).expectExact(SaveMonitor)
       assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", script: 'Go to https://shop.example.com\nClick "Pay now"' })
@@ -147,7 +147,7 @@ describe("MonitorPage (logic)", () => {
   story("won't save a script with problems", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "script" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedEditScript())
       s.send(MonitorPageMessage.UpdatedDraftScript({ value: 'Go to https://shop.example.com\nClik "Pay"' }))
       s.send(MonitorPageMessage.ClickedSaveScript())
@@ -157,7 +157,7 @@ describe("MonitorPage (logic)", () => {
   story("saves an auto test's settings from the saved values plus edits", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "settings" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.SelectedDraftDevice({ value: "desktop" }))
       s.send(MonitorPageMessage.ClickedSaveSettings()).expectExact(SaveMonitor)
       assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", name: "Checkout", intervalMinutes: 15, browser: "webkit", device: "desktop" })
@@ -180,16 +180,16 @@ describe("MonitorPage (logic)", () => {
   story("runs a check now, and shows why one couldn't run", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "overview" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedRunNow()).expectExact(RunCheck)
-      s.resolve(RunCheck, MonitorPageMessage.FailedRunCheck({ message: "The journey runner is unavailable" }))
-      assert.strictEqual(s.model.error, "The journey runner is unavailable")
+      s.resolve(RunCheck, MonitorPageMessage.FailedRunCheck({ message: "The test runner is unavailable" }))
+      assert.strictEqual(s.model.error, "The test runner is unavailable")
     }))
 
   story("pauses, and asks before deleting", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "settings" })
-      s.loaded("monitor", journey).loaded("history", history).loaded("options", options)
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.ClickedPauseToggle()).expectExact(SaveMonitor)
       assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", paused: true })
       s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())

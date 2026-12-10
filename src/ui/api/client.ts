@@ -5,7 +5,7 @@ import type { TeamOption } from "../lib/teams.ts"
 export interface ApiMonitor {
   readonly id: string
   readonly teamId: string
-  readonly kind?: "http" | "journey" | undefined
+  readonly kind?: "http" | "auto_test" | undefined
   readonly name: string
   readonly url: string
   readonly paused: boolean
@@ -15,7 +15,7 @@ export interface ApiMonitor {
 export interface DashboardMonitorView {
   readonly id: string
   readonly teamId: string
-  readonly kind: "http" | "journey"
+  readonly kind: "http" | "auto_test"
   readonly name: string
   readonly url: string
   readonly status: MonitorStatus
@@ -52,7 +52,7 @@ export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
   message: Schema.String,
   tag: Schema.optionalKey(Schema.String),
   field: Schema.optionalKey(Schema.String),
-  /** Line-numbered script problems, when the server rejected a journey script. */
+  /** Line-numbered script problems, when the server rejected an auto test script. */
   issues: Schema.optionalKey(Schema.Array(ApiIssue)),
 }) {}
 
@@ -62,7 +62,7 @@ export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
     : api.lastStatus === "up" || api.lastStatus === "down"
       ? api.lastStatus
       : "pending"
-  return { id: api.id, teamId: api.teamId, kind: api.kind === "journey" ? "journey" : "http", name: api.name, url: api.url, status }
+  return { id: api.id, teamId: api.teamId, kind: api.kind === "auto_test" ? "auto_test" : "http", name: api.name, url: api.url, status }
 }
 
 type Fetcher = typeof fetch

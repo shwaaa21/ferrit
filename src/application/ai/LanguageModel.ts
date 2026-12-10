@@ -4,7 +4,7 @@ import type { ModelError } from "../../domain/errors.ts"
 
 // The port every AI feature depends on: one provider-neutral "chat with tools"
 // call. Adapters (adapters/ai/*) translate it to each provider's API, so the
-// journey authoring agent, recorder clean-up and fix suggestions never know
+// auto test authoring agent, recorder clean-up and fix suggestions never know
 // which model they are talking to (ADR-020).
 
 export type ModelPart =

@@ -31,20 +31,20 @@
 7. **Hardening (M6 part 1)**: headers encryption at rest (decide UQ-5), auth + create rate limits, 30-day check purge.
 8. **AWS preview (M6 part 2)**: Alchemy stack, CI (`tsc`, `oxlint`, `vitest`, `vite build`, deploy preview), SES layer, Playwright e2e of J-1..J-4.
 
-### Journeys (current focus)
+### AutoTests (current focus)
 
-Browser journey monitors with plain-English scripts, authored by describing or recording them, on the team's own AI key — design in `docs/journeys.md`, pricing in `docs/pricing.md`, decisions ADR-018 to ADR-020.
+Browser auto tests with plain-English scripts, authored by describing or recording them, on the team's own AI key — design in `docs/auto-tests.md`, pricing in `docs/pricing.md`, decisions ADR-018 to ADR-020.
 
 | Slice | State | Scope |
 | --- | --- | --- |
-| J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/journey/`); journey settings schema lands with J3 |
-| J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm journey:run`. Not yet: automatic marketing pop-up closing, network throttling, videos (J5) |
-| J3 Journey monitors | ✅ | `kind: "journey"` monitors in DB and API, background runs claimed per tick, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/journeys/options`; HTTP and journey monitors share status, uptime and the alert hook. Also: one bad monitor no longer stops a tick |
-| J4 UI | ✅ | `/journeys/new` with a live-checked script editor and settings; monitor page for HTTP and journeys (Run now, Pause/Resume, Edit, Delete with confirm, latest/selected run step by step with screenshots and evidence, check history); Settings → Secrets; Journey badge in the list |
+| J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/autotest/`); auto test settings schema lands with J3 |
+| J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm autotest:run`. Not yet: automatic marketing pop-up closing, network throttling, videos (J5) |
+| J3 Auto tests | ✅ | `kind: "auto_test"` monitors in DB and API, background runs claimed per tick, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/auto-tests/options`; HTTP and auto tests share status, uptime and the alert hook. Also: one bad monitor no longer stops a tick |
+| J4 UI | ✅ | `/auto tests/new` with a live-checked script editor and settings; monitor page for HTTP and auto tests (Run now, Pause/Resume, Edit, Delete with confirm, latest/selected run step by step with screenshots and evidence, check history); Settings → Secrets; Auto test badge in the list |
 | J5 Production runner | ⬜ | Browser worker, concurrency, artefact storage, alerting |
 | J6 Describe it | 🟡 port built | Provider-neutral `LanguageModel` port + `ModelProviders` registry built and tested (ADR-020); next: team AI settings with encrypted keys, first adapter, the authoring agent (ADR-019) |
 | J7 Record it | ⬜ | Click-through recorder, optional AI tidy-up |
-| J8 Fix it | ⬜ | AI repair suggestions for failing journeys, shown as diffs |
+| J8 Fix it | ⬜ | AI repair suggestions for failing auto tests, shown as diffs |
 | J9 Triage | ⬜ | After two failures in a row, AI decides site broken vs script stale before alerting; verified fixes in the alert, optional auto-apply with undo |
 
 Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Slack alerts are the cheapest wins because `AlertChannel` is already a discriminated union.
@@ -340,7 +340,7 @@ Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Sl
 **Tests first:**
 - `test/integration/SsrfGuard.test.ts`: `rejects url pointing to 169.254.169.254`, `rejects forbidden headers`
 - `test/integration/HeadersEncryption.test.ts`: `does not leak Authorization header in logs`
-- `test/e2e/journeys.spec.ts`: critical journeys incl. team ACL — written first, expected to fail until implemented.
+- `test/e2e/auto tests.spec.ts`: critical auto tests incl. team ACL — written first, expected to fail until implemented.
 
 **Test Layers/fixtures:** real preview RDS (or ephemeral branch), `EmailService.layerConsole`, live `HttpChecker` against local stub.
 

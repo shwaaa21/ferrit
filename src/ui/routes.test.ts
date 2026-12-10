@@ -28,7 +28,7 @@ describe("AppRoute", () => {
 
   it("reads /monitors/new as the new HTTP monitor page, not a monitor called new", () => {
     expect(tagOf("/monitors/new")).toBe("NewMonitor")
-    expect(tagOf("/auto-tests/new")).toBe("NewJourney")
+    expect(tagOf("/auto-tests/new")).toBe("NewAutoTest")
   })
 
   it("reads page tabs from the URL, defaulting to the first", () => {

@@ -1,8 +1,8 @@
 import type { Locator, Page } from "playwright"
-import type { Target } from "../../domain/journey/JourneyScript.ts"
-import { closestMatch } from "../../domain/journey/similar.ts"
+import type { Target } from "../../domain/autotest/AutoTestScript.ts"
+import { closestMatch } from "../../domain/autotest/similar.ts"
 
-// Turning a script target into a Playwright locator (docs/journeys.md §3.3).
+// Turning a script target into a Playwright locator (docs/auto-tests.md §3.3).
 // Text targets are matched by what a person sees, via accessible roles, labels
 // and text: exact (ignoring case and surrounding space) before partial, and in
 // a fixed order of element kinds that depends on the action.

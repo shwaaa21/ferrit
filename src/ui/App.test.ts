@@ -14,7 +14,7 @@ const TestLayers = Layer.mergeAll(
   Monitors.toLayer(() =>
     Effect.succeed([
       { id: "m1", teamId: "t1", kind: "http" as const, name: "Alpha site", url: "https://alpha.example.com", status: "up" as const },
-      { id: "m2", teamId: "t1", kind: "journey" as const, name: "Gamma site", url: "https://gamma.example.com", status: "down" as const },
+      { id: "m2", teamId: "t1", kind: "auto_test" as const, name: "Gamma site", url: "https://gamma.example.com", status: "down" as const },
     ])
   ),
   TeamChecks.toLayer(() => Effect.succeed([])),
@@ -75,7 +75,7 @@ describe("App", () => {
     expect(html).toContain('href="/auto-tests/new"')
     expect(html).toContain('href="/monitors/new"')
     expect(html).toMatch(/data-tab="all"[^>]*aria-current="page"/)
-    expect(html).toContain('href="/monitors?kind=journey"')
+    expect(html).toContain('href="/monitors?kind=auto_test"')
   })
 
   it("lists only the chosen kind on its tab", async () => {

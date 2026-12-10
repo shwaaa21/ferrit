@@ -32,5 +32,5 @@ repos/effect/
 # TypeScript build info
 *.tsbuildinfo
 
-# Local journey run output (pnpm journey:run)
-journey-results/
+# Local auto test run output (pnpm autotest:run)
+autotest-results/

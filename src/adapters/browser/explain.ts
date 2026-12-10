@@ -1,7 +1,7 @@
 import type { Locator } from "playwright"
 import { isTimeout } from "./targets.ts"
 
-// Plain-English reasons for a failed element action (docs/journeys.md §5.3):
+// Plain-English reasons for a failed element action (docs/auto-tests.md §5.3):
 // check the element on the page and say what is wrong, in this order — hidden,
 // disabled, read-only, covered, removed — before falling back to "didn't
 // respond in time". Never Playwright's raw "Timeout 15000ms exceeded".

@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
 // A tiny shop served from the test process, so browser tests need no internet.
-// Each page exists to exercise one runner behaviour (docs/journeys.md §5.11).
+// Each page exists to exercise one runner behaviour (docs/auto-tests.md §5.11).
 
 const page = (title: string, body: string, extraHead = ""): string => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>${extraHead}

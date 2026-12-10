@@ -17,13 +17,13 @@ import { DrizzleTeamRepositoryLayer } from "../persistence/drizzle/DrizzleTeamRe
 import { DrizzleTeamMemberRepositoryLayer } from "../persistence/drizzle/DrizzleTeamMemberRepository.ts"
 import { DrizzleMonitorRepositoryLayer } from "../persistence/drizzle/DrizzleMonitorRepository.ts"
 import { DrizzleCheckRepositoryLayer } from "../persistence/drizzle/DrizzleCheckRepository.ts"
-import { DrizzleJourneyRunRepositoryLayer } from "../persistence/drizzle/DrizzleJourneyRunRepository.ts"
+import { DrizzleAutoTestRunRepositoryLayer } from "../persistence/drizzle/DrizzleAutoTestRunRepository.ts"
 import { DrizzleSecretStore } from "../persistence/drizzle/DrizzleSecretStore.ts"
 import { PlaywrightBrowserRunner } from "../browser/PlaywrightBrowserRunner.ts"
-import { BrowserRunner, DEVICES, type BrowserName } from "../../application/journey/BrowserRunner.ts"
-import { JourneyRunRepository } from "../../application/journey/JourneyRunRepository.ts"
+import { BrowserRunner, DEVICES, type BrowserName } from "../../application/autotest/BrowserRunner.ts"
+import { AutoTestRunRepository } from "../../application/autotest/AutoTestRunRepository.ts"
 import { TeamSecretsService } from "../../application/secrets/TeamSecretsService.ts"
-import { BROWSERS } from "../../domain/journey/JourneySettings.ts"
+import { BROWSERS } from "../../domain/autotest/AutoTestSettings.ts"
 import { createAuth, type FerritAuth } from "../auth/betterAuth.ts"
 import { toHttpError } from "./errorMap.ts"
 
@@ -31,7 +31,7 @@ export interface TestServer {
   readonly baseUrl: string
   readonly close: () => Promise<void>
   /** Runs one scheduler tick (due monitors). Used by dev ticker wiring. */
-  readonly tick: () => Promise<{ checked: number; journeysStarted: number }>
+  readonly tick: () => Promise<{ checked: number; autoTestsStarted: number }>
 }
 
 const requireEnv = (name: string): string => {
@@ -52,32 +52,32 @@ const ReposLive = Layer.mergeAll(
   DrizzleCheckRepositoryLayer,
 )
 
-export interface JourneyServerOptions {
+export interface AutoTestServerOptions {
   /** Engines to offer. Default: chromium. */
   readonly browsers?: ReadonlyArray<BrowserName>
-  /** Journeys run at once on this server. Default 1. */
+  /** AutoTests run at once on this server. Default 1. */
   readonly maxConcurrentRuns?: number
-  /** Let journeys reach private and loopback addresses (local development only). Default false. */
+  /** Let auto tests reach private and loopback addresses (local development only). Default false. */
   readonly allowPrivateNetwork?: boolean
 }
 
-const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "journeys" | "secretsEncryptionKey">) => {
+const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey">) => {
   const infra = InfraLive(databaseUrl)
   const repos = Layer.mergeAll(
     ReposLive,
-    DrizzleJourneyRunRepositoryLayer,
+    DrizzleAutoTestRunRepositoryLayer,
     ...(options.secretsEncryptionKey === undefined ? [] : [DrizzleSecretStore.layer(Redacted.make(options.secretsEncryptionKey))]),
   ).pipe(Layer.provideMerge(infra))
-  const journeys = options.journeys === false ? undefined : (options.journeys ?? {})
-  const runner = journeys === undefined
+  const autoTests = options.autoTests === false ? undefined : (options.autoTests ?? {})
+  const runner = autoTests === undefined
     ? []
     : [PlaywrightBrowserRunner.layer({
-      ...(journeys.browsers !== undefined ? { browsers: journeys.browsers } : {}),
-      ...(journeys.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: journeys.maxConcurrentRuns } : {}),
+      ...(autoTests.browsers !== undefined ? { browsers: autoTests.browsers } : {}),
+      ...(autoTests.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: autoTests.maxConcurrentRuns } : {}),
     })]
   const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, ...runner)
   const withPolicy = PolicyService.layer.pipe(Layer.provideMerge(deps))
-  const checker = CheckerService.layerWithOptions({ blockPrivateNetwork: journeys?.allowPrivateNetwork !== true })
+  const checker = CheckerService.layerWithOptions({ blockPrivateNetwork: autoTests?.allowPrivateNetwork !== true })
   return Layer.mergeAll(
     TeamServiceLive,
     MonitorService.layer,
@@ -86,18 +86,18 @@ const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "jo
   ).pipe(Layer.provideMerge(Layer.mergeAll(withPolicy, deps)))
 }
 
-/** Reads the journey and secrets settings from the environment (dev server and integration tests). */
-export const journeyOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "journeys" | "secretsEncryptionKey"> => {
-  const enabled = !["0", "false", "no"].includes((env["JOURNEYS_ENABLED"] ?? "1").trim().toLowerCase())
-  const browsers = (env["JOURNEY_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
-  const max = Number(env["JOURNEY_MAX_CONCURRENT_RUNS"] ?? "1")
+/** Reads the auto test and secrets settings from the environment (dev server and integration tests). */
+export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey"> => {
+  const enabled = !["0", "false", "no"].includes((env["AUTO_TESTS_ENABLED"] ?? "1").trim().toLowerCase())
+  const browsers = (env["AUTO_TEST_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
+  const max = Number(env["AUTO_TEST_MAX_CONCURRENT_RUNS"] ?? "1")
   const key = env["SECRETS_ENCRYPTION_KEY"]
   return {
-    journeys: enabled
+    autoTests: enabled
       ? {
         browsers: browsers.length > 0 ? browsers : ["chromium"],
         maxConcurrentRuns: Number.isInteger(max) && max > 0 ? max : 1,
-        allowPrivateNetwork: ["1", "true", "yes"].includes((env["JOURNEYS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
+        allowPrivateNetwork: ["1", "true", "yes"].includes((env["AUTO_TESTS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
       }
       : false,
     ...(key !== undefined && key !== "" ? { secretsEncryptionKey: key } : {}),
@@ -105,10 +105,10 @@ export const journeyOptionsFromEnv = (env: Readonly<Record<string, string | unde
 }
 
 /** Monitor fields shared by create and update, read from a JSON body. */
-const journeyFields = (body: Record<string, unknown> | undefined) => ({
+const autoTestFields = (body: Record<string, unknown> | undefined) => ({
   ...(typeof body?.["script"] === "string" ? { script: body["script"] } : {}),
-  ...(typeof body?.["journeySettings"] === "object" && body?.["journeySettings"] !== null
-    ? { journeySettings: body["journeySettings"] as never }
+  ...(typeof body?.["autoTestSettings"] === "object" && body?.["autoTestSettings"] !== null
+    ? { autoTestSettings: body["autoTestSettings"] as never }
     : {}),
 })
 
@@ -186,8 +186,8 @@ export interface StartServerOptions {
    * `/api` proxied here, so pass the Vite origin explicitly.
    */
   readonly baseURL?: string | undefined
-  /** Browser journeys: runner settings, or false to run without journeys. Default: Chromium, one at a time. */
-  readonly journeys?: JourneyServerOptions | false
+  /** Browser auto tests: runner settings, or false to run without auto tests. Default: Chromium, one at a time. */
+  readonly autoTests?: AutoTestServerOptions | false
   /** Base64 32-byte key for team secrets. Without it, the secrets API is off and {{secret.*}} values are missing. */
   readonly secretsEncryptionKey?: string
 }
@@ -227,7 +227,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
     const monitors = yield* MonitorService
     const checker = yield* CheckerService
     const checks = yield* CheckRepository
-    const journeyRuns = yield* JourneyRunRepository
+    const autoTestRuns = yield* AutoTestRunRepository
     const runner = yield* Effect.serviceOption(BrowserRunner)
     const secrets = yield* Effect.serviceOption(TeamSecretsService)
 
@@ -268,10 +268,10 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
         const created = yield* monitors.create(
           {
             teamId,
-            ...(body?.["kind"] === "journey" || body?.["kind"] === "http" ? { kind: body["kind"] } : {}),
+            ...(body?.["kind"] === "auto_test" || body?.["kind"] === "http" ? { kind: body["kind"] } : {}),
             name: String(body?.["name"] ?? ""),
             url: String(body?.["url"] ?? ""),
-            ...journeyFields(body),
+            ...autoTestFields(body),
             intervalMinutes: Number(body?.["intervalMinutes"] ?? Number.NaN),
             ...(body?.["timeoutMs"] !== undefined ? { timeoutMs: Number(body["timeoutMs"]) } : {}),
             ...(typeof body?.["expectedStatus"] === "string" ? { expectedStatus: body["expectedStatus"] } : {}),
@@ -317,7 +317,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           {
             ...(typeof body?.["name"] === "string" ? { name: body["name"] } : {}),
             ...(typeof body?.["url"] === "string" ? { url: body["url"] } : {}),
-            ...journeyFields(body),
+            ...autoTestFields(body),
             ...(body?.["intervalMinutes"] !== undefined ? { intervalMinutes: Number(body["intervalMinutes"]) } : {}),
             ...(body?.["timeoutMs"] !== undefined ? { timeoutMs: Number(body["timeoutMs"]) } : {}),
             ...(typeof body?.["expectedStatus"] === "string" ? { expectedStatus: body["expectedStatus"] } : {}),
@@ -336,9 +336,9 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       }
     }
 
-    // --- journeys ---------------------------------------------------------------
+    // --- auto tests ---------------------------------------------------------------
 
-    if (method === "GET" && url.pathname === "/api/journeys/options") {
+    if (method === "GET" && url.pathname === "/api/auto-tests/options") {
       return {
         status: 200,
         payload: runner._tag === "Some"
@@ -347,10 +347,10 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       }
     }
 
-    const checkJourney = /^\/api\/checks\/([^/]+)\/journey$/.exec(url.pathname)
-    if (checkJourney !== null && method === "GET") {
-      const checkId = checkJourney[1] as string
-      const stored = yield* journeyRuns.findByCheckId(checkId)
+    const checkAutoTest = /^\/api\/checks\/([^/]+)\/auto-test$/.exec(url.pathname)
+    if (checkAutoTest !== null && method === "GET") {
+      const checkId = checkAutoTest[1] as string
+      const stored = yield* autoTestRuns.findByCheckId(checkId)
       if (Option.isNone(stored)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
       // Read-gate through the monitor so team membership is enforced.
       yield* monitors.getById(stored.value.monitorId, me.userId)
@@ -371,10 +371,10 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
     const checkScreenshot = /^\/api\/checks\/([^/]+)\/screenshots\/(\d+)$/.exec(url.pathname)
     if (checkScreenshot !== null && method === "GET") {
       const checkId = checkScreenshot[1] as string
-      const stored = yield* journeyRuns.findByCheckId(checkId)
+      const stored = yield* autoTestRuns.findByCheckId(checkId)
       if (Option.isNone(stored)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
       yield* monitors.getById(stored.value.monitorId, me.userId)
-      const png = yield* journeyRuns.screenshot(checkId, Number(checkScreenshot[2]))
+      const png = yield* autoTestRuns.screenshot(checkId, Number(checkScreenshot[2]))
       if (Option.isNone(png)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
       return { status: "binary", contentType: "image/png", bytes: png.value }
     }
@@ -459,6 +459,6 @@ export const startTestServer = async (overrides: Partial<StartServerOptions> = {
     port: 0,
     databaseUrl: requireEnv("DATABASE_URL"),
     secret: requireEnv("BETTER_AUTH_SECRET"),
-    ...journeyOptionsFromEnv(process.env),
+    ...autoTestOptionsFromEnv(process.env),
     ...overrides,
   })

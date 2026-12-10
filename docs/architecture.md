@@ -611,7 +611,7 @@ See `docs/spec.md:16` and detail here. Enforcement: TDD §13 + “Definition of 
 
 - **Unit** (`src/**/*.test.ts`): domain rules, service use-cases with test Layers; deterministic clocks/ids; assert typed errors via `Effect.catchTag` / `Exit`.
 - **Integration** (`test/integration/`): real `SqlClient` against Docker Postgres; BetterAuth against test DB; email via fake provider; checker via local http server.
-- **E2E** (`test/e2e/`): Playwright — critical journeys J-1..J-4 against `preview` build.
+- **E2E** (`test/e2e/`): Playwright — critical user flows J-1..J-4 against `preview` build.
 - **Test Layers / fixtures** (`test/test-layers/`): `InMemoryMonitorRepository`, `FakeEmailService`, `FakeHttpChecker`, `FixedClock`, `DeterministicId`.
 - **Coverage**: branch coverage for domain; service happy + validation + authZ paths required (see roadmap per milestone).
 

@@ -1,5 +1,5 @@
-// Which AI model a team uses for journey authoring, recording clean-up and fix
-// suggestions (docs/journeys.md §6, ADR-020). Teams bring their own provider
+// Which AI model a team uses for auto test authoring, recording clean-up and fix
+// suggestions (docs/auto-tests.md §6, ADR-020). Teams bring their own provider
 // account and key; Ferrit never bills for model usage. Pure data and rules.
 
 /** Providers Ferrit can talk to. `openai-compatible` covers any endpoint speaking that API (gateways, self-hosted servers). */
@@ -17,7 +17,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
  * The model Ferrit suggests per provider when a team adds a key. Teams can pick
  * any model their provider offers; these are just the starting point.
  * Only `anthropic` has a recommended default today: it is the provider the
- * evaluation set (docs/journeys.md §6.6) is run against first.
+ * evaluation set (docs/auto-tests.md §6.6) is run against first.
  */
 export const SUGGESTED_MODELS: Partial<Record<ProviderId, string>> = {
   anthropic: "claude-opus-5-5",

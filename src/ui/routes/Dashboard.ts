@@ -25,7 +25,7 @@ export interface DashboardMonitor extends MonitorViewItem {
 const DashboardMonitorSchemaFull = Schema.Struct({
   id: Schema.String,
   teamId: Schema.String,
-  kind: Schema.optionalKey(Schema.Literals(["http", "journey"])),
+  kind: Schema.optionalKey(Schema.Literals(["http", "auto_test"])),
   name: Schema.String,
   url: Schema.String,
   status: MonitorStatusSchema,

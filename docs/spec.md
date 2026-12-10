@@ -82,7 +82,7 @@ MVP positioning: a simpler, opinionated alternative to StatusCake / UptimeRobot,
 
 If a request would add a non-HTTP monitor type or a non-email channel, it must be filed as a roadmap item, not slipped into MVP.
 
-## 4. User journeys
+## 4. User flows
 
 ### J-1: Sign up and first monitor (happy path)
 
@@ -234,7 +234,7 @@ app/
 ├── test/
 │   ├── test-layers/          # reusable test Layers/fixtures (InMemory repos, Fake Email, Fake Clock)
 │   ├── integration/          # DB + adapter tests (require Docker)
-│   └── e2e/                  # Playwright critical journeys
+│   └── e2e/                  # Playwright critical user flows
 ├── alchemy.run.ts            # entry (if at root)
 └── vite.config.ts, tsconfig.*
 ```
