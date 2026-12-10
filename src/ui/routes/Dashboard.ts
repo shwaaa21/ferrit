@@ -16,6 +16,7 @@ import { computeUptimeStats } from "../../domain/UptimeStats.ts"
 import type { CheckSample } from "../../domain/UptimeStats.ts"
 import { TeamOptionSchema } from "../lib/teams.ts"
 import { MonitorStatusSchema } from "../api/queries.ts"
+import { AppRoute, MonitorStatusFilter } from "../routes.ts"
 
 export interface DashboardMonitor extends MonitorViewItem {
   readonly teamId: string
@@ -34,7 +35,7 @@ const CheckSampleSchema = Schema.Struct({
   latencyMs: Schema.Number,
 })
 
-const STATUS_FILTERS: ReadonlyArray<MonitorStatus | "all"> = ["all", "up", "down", "paused", "pending"]
+const STATUS_FILTERS: ReadonlyArray<MonitorStatusFilter> = MonitorStatusFilter.literals
 const PAGE_SIZE = 10
 
 const styles = stylex.create({
@@ -59,11 +60,15 @@ export const DashboardProps = Schema.Struct({
   checks: Schema.Array(CheckSampleSchema),
   state: Schema.Literals(["loading", "error", "success"]),
   errorMessage: Schema.optionalKey(Schema.String),
-  searchQuery: Schema.String,
+  // The list's state comes from the URL (see `routes.ts`); this component
+  // only asks the root to change it.
+  query: Schema.String,
+  status: MonitorStatusFilter,
+  page: Schema.Number,
 })
 
 export const DashboardMessage = UiSchema.TaggedEnum({
-  SelectedStatusFilter: { status: Schema.Union([MonitorStatusSchema, Schema.Literal("all")]) },
+  SelectedStatusFilter: { status: MonitorStatusFilter },
   ClickedPreviousPage: {},
   ClickedNextPage: {},
   RequestedRetry: {},
@@ -73,36 +78,37 @@ export type DashboardMessage = typeof DashboardMessage.Type
 
 export const DashboardEvents = UiSchema.TaggedEnum({
   RequestedRetry: {},
+  RequestedStatusFilter: { status: MonitorStatusFilter },
+  RequestedPage: { page: Schema.Number },
 })
 
 export const Dashboard = Html.component({
   name: "Dashboard",
   props: DashboardProps,
-  model: Schema.Struct({ status: Schema.Union([MonitorStatusSchema, Schema.Literal("all")]), page: Schema.Number }),
+  model: Schema.Struct({}),
   message: DashboardMessage,
   events: DashboardEvents,
 }).make({
-  init: () => ({ status: "all" as const, page: 1 }),
+  init: () => ({}),
   update: {
-    SelectedStatusFilter: ($, { status }) => $.evolve({ status, page: 1 }),
-    ClickedPreviousPage: ($) => $.evolve({ page: Math.max(1, $.model.page - 1) }),
-    ClickedNextPage: ($) => $.evolve({ page: $.model.page + 1 }),
+    SelectedStatusFilter: ($, { status }) => $.emit(DashboardEvents.RequestedStatusFilter({ status })),
+    ClickedPreviousPage: ($) => $.emit(DashboardEvents.RequestedPage({ page: Math.max(1, $.props.page - 1) })),
+    ClickedNextPage: ($) => $.emit(DashboardEvents.RequestedPage({ page: $.props.page + 1 })),
     RequestedRetry: ($) => $.emit(DashboardEvents.RequestedRetry()),
   },
-  view: (h, model) => {
-    const { teams, currentTeamId, monitors, checks, state, errorMessage, searchQuery } = h.props
-    const status = model.status
+  view: (h) => {
+    const { teams, currentTeamId, monitors, checks, state, errorMessage, query, status, page } = h.props
 
     const currentTeam = teams.find((t) => t.id === currentTeamId)
     const teamMonitors = monitors.filter((m) => m.teamId === currentTeamId)
     const result = queryMonitors(teamMonitors, {
       status,
-      query: searchQuery,
+      query,
       sortBy: "name",
-      page: model.page,
+      page,
       pageSize: PAGE_SIZE,
     })
-    const effectivePage = Math.min(model.page, result.totalPages)
+    const effectivePage = Math.min(page, result.totalPages)
     const stats = computeUptimeStats(checks)
     const listState: MonitorListState = state
 
@@ -141,6 +147,7 @@ export const Dashboard = Html.component({
           state: listState,
           monitors: result.items,
           statusFilter: "all",
+          hrefFor: (id) => AppRoute.Monitor.href({ params: { id } }),
           ...(errorMessage !== undefined ? { errorMessage } : {}),
           onRetry: () => DashboardMessage.RequestedRetry(),
         }),

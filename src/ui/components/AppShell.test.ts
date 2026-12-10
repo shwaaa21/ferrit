@@ -49,7 +49,7 @@ describe("AppShell", () => {
     const html = await renderShell({ activeNav: "teams" })
     const currentMatches = html.match(/aria-current="page"/g) ?? []
     expect(currentMatches).toHaveLength(1)
-    expect(html).toMatch(/<button[^>]*aria-current="page"[^>]*>.*?Teams/s)
+    expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*>.*?Teams/s)
   })
 
   it("hides the mobile drawer by default and exposes a menu toggle", async () => {
@@ -62,7 +62,7 @@ describe("AppShell", () => {
     expect(await renderShell()).not.toContain("Sign out")
   })
 
-  it("renders nav items as real buttons carrying their nav id", async () => {
+  it("renders nav items as links carrying their nav id", async () => {
     const html = await renderShell()
     for (const id of ["overview", "monitors", "teams", "settings"]) {
       expect(html).toContain(`data-nav="${id}"`)

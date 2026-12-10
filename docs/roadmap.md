@@ -17,14 +17,14 @@
 | M2b Teams & ACL | 🟡 | `PolicyService` roles, `GET /api/teams`, team switcher | Create team, invite, remove, transfer endpoints + UI (blocked on UQ-6); Teams page is a placeholder |
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, `POST /api/monitors/:id/check` | 30-day purge job; prod scheduler (EventBridge) |
 | M4 Email alerts | 🟠 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService`, `EmailService.layerConsole`, Drizzle tables | Not wired: no Drizzle alert repositories, no alert routes, tick doesn't call `AlertService.evaluate`, no SES layer; `AlertHistoryRow` built but unused |
-| M5 Dashboard polish | 🟡 | Admin-style shell with sliding sidebar, page headers, search/status filter/pagination, uptime %, p50/p95, sparkline | No URL routing (nav lives in the Model), no monitor detail page, no skeleton/empty CTA pass, no a11y audit |
+| M5 Dashboard polish | 🟡 | Admin-style shell with sliding sidebar, page headers, URL routing (`src/ui/routes.ts`) with search/status/page in the URL, uptime %, p50/p95, sparkline | Monitor detail page is a stub; no skeleton/empty CTA pass, no a11y audit |
 | M6 AWS preview | ⬜ | `Db.ts` RDS TLS handling | Alchemy stacks, CI, header encryption, rate limiting, CloudWatch logs, e2e |
 
 ### Next steps, in order
 
 1. ~~**Pin dependencies (ADR-017)**~~ — done 2026-12-10 (`@effect/ui*@6679263`, exact versions; `pnpm build` and `--frozen-lockfile` green).
 2. ~~**Repo tidy-up**~~ — done 2026-12-10: SQLite stack and orphan `domain/User.ts` removed, package renamed `ferrit`, React lint rules replaced by import-boundary rules, fakes moved to `test/test-layers/`.
-3. **Routing**: add `Router` + `AppRoute` (`/`, `/monitors`, `/monitors/:id`, `/teams`, `/settings`) so pages have URLs, Back works and the sidebar renders links. Prerequisite for the detail page.
+3. ~~**Routing**~~ — done 2026-12-10: Effect UI `Route`/`BrowserRouter` (no nuqs: it is React-only). Routes `/`, `/monitors`, `/monitors/:id`, `/teams`, `/settings`, catch-all; list search/status/page live in the URL via `Router.patchSearch`; sidebar items are links; per-page titles. Current team is still Model state.
 4. **Monitor detail page (M5)**: uptime 7d/30d, latency, checks table, masked headers, plus edit / pause / delete (closes the M2 UI gap).
 5. **Wire alerts end to end (M4)**: Drizzle `AlertChannelRepository` + `AlertNotificationRepository`, `PUT /api/monitors/:id/alerts`, call `AlertService.evaluate` after each check in `tick`, recipients editor + alert history on the detail page.
 6. **Teams (M2b)**: decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder with `TeamMembers`.

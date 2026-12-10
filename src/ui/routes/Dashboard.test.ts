@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { assert, describe, expect, it } from "vitest"
 import { Html, HtmlServer } from "@effect/ui/html"
+import { Story } from "@effect/ui/testing"
 import { Effect, Schema } from "effect"
-import { Dashboard, type DashboardMonitor } from "./Dashboard.ts"
+import { Dashboard, DashboardEvents, DashboardMessage, type DashboardMonitor } from "./Dashboard.ts"
 
 const render = async (props: {
   teams: ReadonlyArray<{ id: string; name: string }>
@@ -9,7 +10,8 @@ const render = async (props: {
   monitors: ReadonlyArray<DashboardMonitor>
   checks?: ReadonlyArray<{ success: boolean; latencyMs: number }>
   state?: "loading" | "error" | "success"
-  searchQuery?: string
+  query?: string
+  status?: "all" | "up" | "down" | "paused" | "pending"
 }): Promise<string> => {
   const Wrapper = Html.component({ name: "W", model: Schema.Struct({}), message: Schema.Never })
     .make({
@@ -23,7 +25,9 @@ const render = async (props: {
             monitors: props.monitors,
             checks: props.checks ?? [],
             state: props.state ?? "success",
-            searchQuery: props.searchQuery ?? "",
+            query: props.query ?? "",
+            status: props.status ?? "all",
+            page: 1,
           },
         }),
     })
@@ -59,7 +63,7 @@ describe("Dashboard", () => {
         { id: "m1", teamId: "t1", name: "Alpha site", url: "https://alpha.example.com", status: "up" },
         { id: "m2", teamId: "t1", name: "Gamma site", url: "https://gamma.example.com", status: "up" },
       ],
-      searchQuery: "gamma",
+      query: "gamma",
     })
     expect(html).toContain("Gamma site")
     expect(html).not.toContain("Alpha site")
@@ -71,4 +75,48 @@ describe("Dashboard", () => {
     expect(html).not.toContain("<aside")
     expect(html).not.toContain('aria-label="Team"')
   })
+
+  it("filters monitors by the status from the URL", async () => {
+    const html = await render({
+      teams: [{ id: "t1", name: "Alpha" }],
+      currentTeamId: "t1",
+      monitors: [
+        { id: "m1", teamId: "t1", name: "Alpha site", url: "https://alpha.example.com", status: "up" },
+        { id: "m2", teamId: "t1", name: "Gamma site", url: "https://gamma.example.com", status: "down" },
+      ],
+      status: "down",
+    })
+    expect(html).toContain("Gamma site")
+    expect(html).not.toContain("Alpha site")
+  })
+
+  it("links each monitor to its page", async () => {
+    const html = await render({
+      teams: [{ id: "t1", name: "Alpha" }],
+      currentTeamId: "t1",
+      monitors: [{ id: "m1", teamId: "t1", name: "Alpha site", url: "https://alpha.example.com", status: "up" }],
+    })
+    expect(html).toMatch(/<a[^>]*href="\/monitors\/m1"[^>]*>Alpha site</)
+  })
+
+  it("asks for a new filter or page instead of keeping its own", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const s = yield* Story.make(Dashboard, {
+        teams: [{ id: "t1", name: "Alpha" }],
+        currentTeamId: "t1",
+        monitors: [],
+        checks: [],
+        state: "success",
+        query: "",
+        status: "all",
+        page: 2,
+      })
+      s.send(DashboardMessage.SelectedStatusFilter({ status: "down" }))
+      s.emitted(DashboardEvents.RequestedStatusFilter({ status: "down" }))
+      s.send(DashboardMessage.ClickedNextPage())
+      s.emitted(DashboardEvents.RequestedPage({ page: 3 }))
+      s.send(DashboardMessage.ClickedPreviousPage())
+      s.emitted(DashboardEvents.RequestedPage({ page: 1 }))
+      assert.deepStrictEqual(s.model, {})
+    }))))
 })

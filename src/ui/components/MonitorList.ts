@@ -69,6 +69,7 @@ const styles = stylex.create({
     borderTopColor: tokens.border,
     ":first-child": { borderTopWidth: 0 },
   },
+  rowLink: { display: "block", textDecoration: { default: "none", ":hover": "underline" } },
   rowMain: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexBasis: "0%" },
   rowName: {
     overflow: "hidden",
@@ -101,9 +102,13 @@ export interface MonitorListProps {
  */
 export const MonitorList = <M>(
   h: Html.H<M>,
-  props: MonitorListProps & { readonly onRetry?: (() => M) | undefined },
+  props: MonitorListProps & {
+    readonly onRetry?: (() => M) | undefined
+    /** When given, each monitor's name links to this URL. */
+    readonly hrefFor?: ((id: string) => string) | undefined
+  },
 ) => {
-  const { state, monitors, statusFilter = "all", errorMessage, onRetry } = props
+  const { state, monitors, statusFilter = "all", errorMessage, onRetry, hrefFor } = props
 
   if (state === "loading") {
     return sx(h.div, null).attr("aria-busy", "true").attr("aria-label", "Loading monitors").children(
@@ -151,7 +156,9 @@ export const MonitorList = <M>(
       ...visible.map((m) =>
         sx(h.li.key(m.id), styles.row).children(
           sx(h.div, styles.rowMain).children(
-            sx(h.div, styles.rowName).children(m.name),
+            hrefFor === undefined
+              ? sx(h.div, styles.rowName).children(m.name)
+              : sx(h.a.attr("href", hrefFor(m.id)), styles.rowName, styles.rowLink).children(m.name),
             sx(h.div, styles.rowUrl).children(m.url),
           ),
           StatusBadge(h, m.status),

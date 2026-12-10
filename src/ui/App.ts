@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Head, Router, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Cause } from "effect"
@@ -7,12 +7,14 @@ import { KeyValueStore } from "effect/persistence"
 import * as stylex from "@stylexjs/stylex"
 import { sx } from "./sx.ts"
 import { tokens } from "./tokens.stylex.ts"
-import { AppShell, LoadSidebarCollapsed, SaveSidebarCollapsed, navLabel, navSection, type AppNavId } from "./components/AppShell.ts"
+import { AppShell, LoadSidebarCollapsed, SaveSidebarCollapsed, navIdOf, navLabel, navSection } from "./components/AppShell.ts"
 import { PageHeader, SearchBox } from "./components/PageHeader.ts"
 import { AuthPage } from "./components/AuthPage.ts"
 import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
 import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
+import { MonitorPage } from "./routes/MonitorPage.ts"
+import { AppRoute, MonitorStatusFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
 import type { MonitorListState } from "./components/MonitorList.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
@@ -28,10 +30,16 @@ const styles = stylex.create({
   placeholder: { maxWidth: 560 },
 })
 
+// The root wraps the routes with `navigable` for `push`/`replace`.
+const AppNavigation = Router.navigable(AppRoute)
+
 export const AppMessage = UiSchema.TaggedEnum({
+  ChangedRoute: { route: AppRoute },
+  ClickedBackToOverview: {},
   RequestedTeamChange: { teamId: Schema.String },
-  RequestedNavChange: { nav: Schema.Literals(["overview", "monitors", "teams", "settings"]) },
   RequestedQueryChange: { query: Schema.String },
+  RequestedStatusFilter: { status: MonitorStatusFilter },
+  RequestedPage: { page: Schema.Number },
   RequestedSignOut: {},
   SucceededSignOut: {},
   RequestedRetryMonitors: {},
@@ -79,11 +87,12 @@ const activeTeamIdOf = (
 
 export const AppNoDeps = Html.component({
   name: "App",
-  props: Schema.Struct({}),
+  // The first route arrives as a prop (`Router.props`), later ones through
+  // the Router subscription, so every navigation is in the message log.
+  props: Schema.Struct({ route: AppRoute }),
   model: Schema.Struct({
+    route: AppRoute,
     currentTeamId: Schema.NullOr(Schema.String),
-    nav: Schema.Literals(["overview", "monitors", "teams", "settings"]),
-    query: Schema.String,
   }),
   message: AppMessage,
   queries: {
@@ -105,11 +114,26 @@ export const AppNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ currentTeamId: null, nav: "monitors" as AppNavId, query: "" }),
+  init: ($) => ({ route: $.props.route, currentTeamId: null }),
   update: {
+    ChangedRoute: ($, { route }) => $.evolve({ route }),
+    ClickedBackToOverview: ($) => $.run(AppNavigation.Overview.push().pipe(Command.asNoop)),
     RequestedTeamChange: ($, { teamId }) => $.evolve({ currentTeamId: teamId }),
-    RequestedNavChange: ($, { nav }) => $.evolve({ nav }),
-    RequestedQueryChange: ($, { query }) => $.evolve({ query }),
+    // The URL is the only copy of the list's search, filter and page. Typing
+    // and filtering replace the history entry; a new page pushes one. A new
+    // search or filter goes back to page 1 (`undefined` resets to default).
+    RequestedQueryChange: ($, { query }) => {
+      const patch = patchListSearch($.model.route, { q: query === "" ? undefined : query, page: undefined }, "replace")
+      return patch === undefined ? $.model : $.run(patch)
+    },
+    RequestedStatusFilter: ($, { status }) => {
+      const patch = patchListSearch($.model.route, { status, page: undefined }, "replace")
+      return patch === undefined ? $.model : $.run(patch)
+    },
+    RequestedPage: ($, { page }) => {
+      const patch = patchListSearch($.model.route, { page }, "push")
+      return patch === undefined ? $.model : $.run(patch)
+    },
     RequestedSignOut: ($) => $.run(SignOut.make()),
     SucceededSignOut: ($) => $.model,
     RequestedRetryMonitors: ($) => {
@@ -118,6 +142,11 @@ export const AppNoDeps = Html.component({
     },
     RequestedRetryTeams: ($) => $.run(RetryTeams.make()),
   },
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
+  ],
+  // The Router announces each page by its title, so every route sets one.
+  head: ({ model }) => [Head.title(`${pageTitle(model.route)} · Ferrit`)],
   view: (h, model) => {
     const sessionResult = h.queries.session
     const teamsResult = h.queries.teams
@@ -153,7 +182,47 @@ export const AppNoDeps = Html.component({
     const monitorsError = errorMessage(monitorsResult)
     const checks = checksValue(h.queries.checks)
 
-    const showMonitors = model.nav === "overview" || model.nav === "monitors"
+    const route = model.route
+    const navId = navIdOf(route)
+
+    const monitorListPage = (route: MonitorListRoute) => {
+      const nav = navIdOf(route) ?? "overview"
+      return [
+        PageHeader(h, {
+          section: navSection(nav),
+          title: navLabel(nav),
+          actions: [SearchBox(h, {
+            label: "Search monitors",
+            placeholder: "Search monitors…",
+            value: route.search.q ?? "",
+            onInput: (query) => AppMessage.RequestedQueryChange({ query }),
+          })],
+        }),
+        h.section.children(
+          Dashboard(h, {
+            props: {
+              teams,
+              currentTeamId: activeTeamId,
+              monitors,
+              checks,
+              state: monitorsState,
+              ...(monitorsError !== undefined ? { errorMessage: monitorsError } : {}),
+              query: route.search.q ?? "",
+              status: route.search.status,
+              page: route.search.page,
+            },
+            onEmit: {
+              RequestedRetry: () => AppMessage.RequestedRetryMonitors(),
+              RequestedStatusFilter: ({ status }) => AppMessage.RequestedStatusFilter({ status }),
+              RequestedPage: ({ page }) => AppMessage.RequestedPage({ page }),
+            },
+          }),
+          sx(h.div, styles.createSection).children(
+            CreateMonitorForm(h, { props: { teamId: activeTeamId } }),
+          ),
+        ),
+      ]
+    }
 
     return AppShell(h, {
       props: {
@@ -161,71 +230,82 @@ export const AppNoDeps = Html.component({
         currentTeamId: activeTeamId,
         ...(session.userName !== undefined ? { userName: session.userName } : {}),
         ...(session.userEmail !== undefined ? { userEmail: session.userEmail } : {}),
-        activeNav: model.nav,
+        ...(navId !== undefined ? { activeNav: navId } : {}),
       },
       onEmit: {
         RequestedTeamChange: ({ teamId }) => AppMessage.RequestedTeamChange({ teamId }),
         RequestedSignOut: () => AppMessage.RequestedSignOut(),
-        RequestedNavChange: ({ nav }) => AppMessage.RequestedNavChange({ nav }),
       },
       slots: {
-        content: [
-          PageHeader(h, {
-            section: navSection(model.nav),
-            title: navLabel(model.nav),
-            ...(showMonitors
-              ? {
-                actions: [SearchBox(h, {
-                  label: "Search monitors",
-                  placeholder: "Search monitors…",
-                  value: model.query,
-                  onInput: (query) => AppMessage.RequestedQueryChange({ query }),
-                })],
-              }
-              : {}),
-          }),
-          showMonitors
-            ? h.section.children(
-              Dashboard(h, {
-                props: {
-                  teams,
-                  currentTeamId: activeTeamId,
-                  monitors,
-                  checks,
-                  state: monitorsState,
-                  ...(monitorsError !== undefined ? { errorMessage: monitorsError } : {}),
-                  searchQuery: model.query,
-                },
-                onEmit: { RequestedRetry: () => AppMessage.RequestedRetryMonitors() },
-              }),
-              sx(h.div, styles.createSection).children(
-                CreateMonitorForm(h, { props: { teamId: activeTeamId } }),
-              ),
-            )
-            : null,
-          model.nav === "teams"
-            ? Card(h, styles.placeholder).children(
+        // Key each page by its path so a new path mounts a fresh page; the
+        // list's search changes update the page in place.
+        content: sx(h.div.key(AppRoute.printPath(route)), null).children(AppRoute.match(route, {
+          Overview: (route) => monitorListPage(route),
+          Monitors: (route) => monitorListPage(route),
+          Monitor: (route) => [
+            PageHeader(h, { section: "Monitors", title: "Monitor" }),
+            MonitorPage(h, {
+              id: route.params.id,
+              monitor: monitors.find((m) => m.id === route.params.id),
+              state: monitorsState,
+              backHref: AppRoute.Monitors.href(),
+            }),
+          ],
+          Teams: () => [
+            PageHeader(h, { section: navSection("teams"), title: navLabel("teams") }),
+            Card(h, styles.placeholder).children(
               CardHeader(h).children(
                 CardTitle(h).children("Team members"),
                 CardDescription(h).children(
                   "Member invites are an open spec question (UQ-6). This page will list members and roles once the invite flow is decided.",
                 ),
               ),
-            )
-            : null,
-          model.nav === "settings"
-            ? Card(h, styles.placeholder).children(
+            ),
+          ],
+          Settings: () => [
+            PageHeader(h, { section: navSection("settings"), title: navLabel("settings") }),
+            Card(h, styles.placeholder).children(
               CardHeader(h).children(
                 CardTitle(h).children("Settings"),
                 CardDescription(h).children("Team settings will live here. Nothing to configure yet."),
               ),
-            )
-            : null,
-        ],
+            ),
+          ],
+          NotFound: () => [
+            PageHeader(h, { section: "Ferrit", title: "Page not found" }),
+            sx(h.p, styles.muted).children("There's nothing at this address."),
+            sx(h.button.attr("type", "button"), styles.retry).on("click", AppMessage.ClickedBackToOverview()).children("Back to overview"),
+          ],
+        })),
       },
     })
   },
 })
+
+// --- routing helpers -------------------------------------------------------
+
+type ListSearchPatch = {
+  readonly q?: string | undefined
+  readonly status?: MonitorStatusFilter | undefined
+  readonly page?: number | undefined
+}
+
+/** A command that writes part of the list's search, or undefined off the list routes. */
+const patchListSearch = (route: AppRoute, patch: ListSearchPatch, history: "push" | "replace") =>
+  route._tag === "Overview" || route._tag === "Monitors"
+    ? Router.patchSearch(AppRoute, route, patch, history === "push" ? { history, scroll: true } : { history })
+      .pipe(Command.asNoop)
+    : undefined
+
+const pageTitle = (route: AppRoute): string =>
+  AppRoute.match(route, {
+    Overview: () => "Overview",
+    Monitors: () => "Monitors",
+    Monitor: () => "Monitor",
+    Teams: () => "Teams",
+    Settings: () => "Settings",
+    NotFound: () => "Page not found",
+  })
 
 // --- query result helpers --------------------------------------------------
 

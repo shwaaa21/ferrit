@@ -8,6 +8,7 @@ import { tokens } from "../tokens.stylex.ts"
 import { Icon, type IconName } from "./icons.ts"
 import { TeamSwitcher, type TeamOption } from "./TeamSwitcher.ts"
 import { TeamOptionSchema } from "../lib/teams.ts"
+import { AppRoute } from "../routes.ts"
 
 export type AppNavId = "overview" | "monitors" | "teams" | "settings"
 
@@ -15,20 +16,20 @@ const AppNavIdSchema = Schema.Literals(["overview", "monitors", "teams", "settin
 
 export const NAV_GROUPS: ReadonlyArray<{
   readonly label: string
-  readonly items: ReadonlyArray<{ readonly id: AppNavId; readonly label: string; readonly icon: IconName }>
+  readonly items: ReadonlyArray<{ readonly id: AppNavId; readonly label: string; readonly icon: IconName; readonly href: () => string }>
 }> = [
   {
     label: "Monitoring",
     items: [
-      { id: "overview", label: "Overview", icon: "LayoutDashboard" },
-      { id: "monitors", label: "Monitors", icon: "Activity" },
+      { id: "overview", label: "Overview", icon: "LayoutDashboard", href: () => AppRoute.Overview.href() },
+      { id: "monitors", label: "Monitors", icon: "Activity", href: () => AppRoute.Monitors.href() },
     ],
   },
   {
     label: "Workspace",
     items: [
-      { id: "teams", label: "Teams", icon: "Users" },
-      { id: "settings", label: "Settings", icon: "Settings" },
+      { id: "teams", label: "Teams", icon: "Users", href: () => AppRoute.Teams.href() },
+      { id: "settings", label: "Settings", icon: "Settings", href: () => AppRoute.Settings.href() },
     ],
   },
 ]
@@ -40,6 +41,17 @@ export const navSection = (id: AppNavId): string =>
   NAV_GROUPS.find((group) => group.items.some((item) => item.id === id))?.label ?? ""
 
 export const navLabel = (id: AppNavId): string => NAV_ITEMS.find((item) => item.id === id)?.label ?? ""
+
+/** The sidebar item a route sits under, if any. */
+export const navIdOf = (route: AppRoute): AppNavId | undefined =>
+  AppRoute.match(route, {
+    Overview: () => "overview" as const,
+    Monitors: () => "monitors" as const,
+    Monitor: () => "monitors" as const,
+    Teams: () => "teams" as const,
+    Settings: () => "settings" as const,
+    NotFound: () => undefined,
+  })
 
 // Geometry: the rail is 68px wide and every icon (logo, nav, avatar) sits on
 // its 34px centre line in both states, so collapsing only slides the edge in
@@ -91,6 +103,7 @@ const styles = stylex.create({
     backgroundColor: { default: "transparent", ":hover": tokens.bgSubtle },
     color: { default: tokens.fgMuted, ":hover": tokens.fg },
     cursor: "pointer",
+    textDecoration: "none",
     outlineStyle: "none",
     boxShadow: { default: null, ":focus-visible": `0 0 0 2px ${tokens.accent}` },
   },
@@ -165,14 +178,14 @@ export const AppShellProps = Schema.Struct({
   currentTeamId: Schema.String,
   userName: Schema.optionalKey(Schema.String),
   userEmail: Schema.optionalKey(Schema.String),
-  activeNav: AppNavIdSchema,
+  activeNav: Schema.optionalKey(AppNavIdSchema),
 })
 
 export const AppShellMessage = UiSchema.TaggedEnum({
   ClickedToggleMenu: {},
   ClickedToggleCollapsed: {},
   CompletedLoadSidebarCollapsed: { collapsed: Schema.Boolean },
-  ClickedNav: { nav: AppNavIdSchema },
+  ClickedNavLink: {},
   ClickedCloseMenu: {},
   PressedEscape: {},
   RequestedTeamChange: { teamId: Schema.String },
@@ -221,7 +234,6 @@ export const AppShell = Html.component({
   events: UiSchema.TaggedEnum({
     RequestedTeamChange: { teamId: Schema.String },
     RequestedSignOut: {},
-    RequestedNavChange: { nav: AppNavIdSchema },
   }),
   slots: ["content"],
 }).make({
@@ -233,7 +245,8 @@ export const AppShell = Html.component({
       return $.evolve({ collapsed, animate: true }).run(SaveSidebarCollapsed.make({ collapsed }))
     },
     CompletedLoadSidebarCollapsed: ($, { collapsed }) => $.evolve({ collapsed }),
-    ClickedNav: ($, { nav }) => $.evolve({ menuOpen: false }).emit(AppShellEmit.RequestedNavChange({ nav })),
+    // The link navigates through the Router; the shell only closes the drawer.
+    ClickedNavLink: ($) => $.evolve({ menuOpen: false }),
     ClickedCloseMenu: ($) => $.evolve({ menuOpen: false }),
     PressedEscape: ($) => $.evolve({ menuOpen: false }),
     RequestedTeamChange: ($, { teamId }) => $.emit(AppShellEmit.RequestedTeamChange({ teamId })),
@@ -282,11 +295,11 @@ export const AppShell = Html.component({
           ...NAV_GROUPS.map((group) =>
             sx(h.div.key(group.label), styles.group).children(
               sx(h.p, styles.groupLabel, animate && styles.animated, collapsed && styles.fadeTextHidden).children(group.label),
-              ...group.items.map(({ id, label, icon }) =>
+              ...group.items.map(({ id, label, icon, href }) =>
                 sx(
-                  h.button.key(id).attr("type", "button").attr("data-nav", id).attr("aria-label", label).attr("title", label)
+                  h.a.key(id).attr("href", href()).attr("data-nav", id).attr("aria-label", label).attr("title", label)
                     .attr("aria-current", activeNav === id ? "page" : undefined)
-                    .on("click", AppShellMessage.ClickedNav({ nav: id })),
+                    .on("click", AppShellMessage.ClickedNavLink()),
                   styles.navItem,
                   activeNav === id && styles.navItemActive,
                 ).children(sx(h.span, styles.navIcon).children(Icon(h, { name: icon, size: 16 })), text.children(label))
@@ -350,7 +363,6 @@ export const AppShell = Html.component({
 const AppShellEmit = UiSchema.TaggedEnum({
   RequestedTeamChange: { teamId: Schema.String },
   RequestedSignOut: {},
-  RequestedNavChange: { nav: AppNavIdSchema },
 })
 
 export type { TeamOption }
