@@ -96,12 +96,18 @@ export const monitors = pgTable(
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id),
+    /** `http` or `journey`. */
+    kind: text("kind").notNull().default("http"),
     name: text("name").notNull(),
     url: text("url").notNull(),
     intervalMinutes: integer("interval_minutes").notNull(),
     timeoutMs: integer("timeout_ms").notNull(),
     expectedStatus: text("expected_status"),
     headersJson: text("headers_json"),
+    /** Journey monitors: the script source. */
+    script: text("script"),
+    /** Journey monitors: browser, device and blocked requests, as JSON. */
+    journeySettingsJson: text("journey_settings_json"),
     paused: boolean("paused").notNull().default(false),
     lastCheckAt: text("last_check_at"),
     lastStatus: text("last_status"),
@@ -162,4 +168,51 @@ export const alertNotifications = pgTable(
     providerMessageId: text("provider_message_id"),
   },
   (t) => [index("idx_alert_notifications_monitor_id").on(t.monitorId, t.sentAt)],
+)
+
+/** A journey check's step-by-step result (screenshots without their images), keyed by its check. */
+export const journeyRuns = pgTable(
+  "journey_runs",
+  {
+    checkId: text("check_id")
+      .primaryKey()
+      .references(() => checkResults.id, { onDelete: "cascade" }),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    resultJson: text("result_json").notNull(),
+  },
+  (t) => [index("idx_journey_runs_monitor_id").on(t.monitorId)],
+)
+
+/** Screenshot images for a journey check, by position. Base64 PNG for now; moves to object storage with the production runner (J5). */
+export const journeyScreenshots = pgTable(
+  "journey_screenshots",
+  {
+    checkId: text("check_id")
+      .notNull()
+      .references(() => checkResults.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    line: integer("line").notNull(),
+    pngBase64: text("png_base64").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.checkId, t.position] })],
+)
+
+/** Team secrets for {{secret.NAME}}: AES-256-GCM ciphertext bound to the team and name. */
+export const teamSecrets = pgTable(
+  "team_secrets",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    updatedByUserId: text("updated_by_user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.name] })],
 )

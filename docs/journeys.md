@@ -1,6 +1,6 @@
 # Journey monitors — design
 
-> Status: **In build**, 2026-12-10. J1 (script language) and J2 (Playwright runner) are built: `src/domain/journey/`, `src/adapters/browser/`, `pnpm journey:run`.
+> Status: **In build**, 2026-12-10. J1 (script language), J2 (Playwright runner) and J3 (journey monitors: storage, scheduling, results, secrets, API) are built. Next: J4, the UI.
 > Decision record: ADR-018 in `docs/decisions.md`. Milestones: `docs/roadmap.md` → Journeys.
 
 ## 1. What it is
@@ -172,8 +172,18 @@ adapters/browser/        PlaywrightBrowserRunner: resolves targets, runs actions
 ui/                      Script editor with live parse feedback, "Run now", step-by-step results
 ```
 
-- A journey is a monitor with `kind: "journey"` and a `script`. Scheduling,
-  status, uptime and alerting reuse the HTTP monitor machinery.
+- A journey is a monitor with `kind: "journey"`, a `script` and
+  `journeySettings`; its URL is the script's first `Go to`. Scheduling, status,
+  uptime and alerting reuse the HTTP monitor machinery: each run is one check
+  result (pass/fail, duration, a one-line summary), and the step-by-step result
+  and screenshots are stored beside it.
+- On each tick, HTTP checks run in turn; a due journey is **claimed** (its next
+  run time moves on first, so it can't start twice) and run in the background,
+  limited by the runner's `maxConcurrentRuns`. A runner fault (the browser
+  wouldn't start) records nothing against the monitored site.
+- Secrets used by a script (`{{secret.NAME}}`) are read and decrypted only for
+  that run. They're stored with AES-256-GCM, bound to their team and name, and
+  can be written and deleted but never read back through the API.
 - The parser is shared: the UI validates as you type, the API validates on save,
   and the runner refuses a script that doesn't parse.
 - Locally, `pnpm dev:api` runs journeys in-process. In production, browser runs

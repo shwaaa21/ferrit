@@ -31,10 +31,20 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   block on private/metadata addresses. Results are stored, the monitor's status
   updates, and the next check is scheduled from its interval.
   `POST /api/monitors/:id/check` runs one immediately.
+- **Journey monitors (API):** a monitor can be `kind: "journey"` with a
+  plain-English script (`docs/journeys.md`) and settings (browser, device,
+  blocked requests). Scheduled journeys run in the background in Chromium,
+  Firefox or WebKit, `JOURNEY_MAX_CONCURRENT_RUNS` at a time, without holding up
+  HTTP checks. Each run stores its step-by-step result and screenshots
+  (`GET /api/checks/:id/journey`, `…/screenshots/:n`). Team secrets for
+  `{{secret.NAME}}` are encrypted at rest and write-only
+  (`PUT /api/teams/:id/secrets/:NAME`). Journeys can't reach private or
+  loopback addresses unless `JOURNEYS_ALLOW_PRIVATE_NETWORK=1` (local dev).
 - **Dashboard:** status badges, search, status filter and paging (all kept in the
-  URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline.
+  URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Journey
+  monitors appear in the list; their editor and results pages come next (J4).
 
-**Not yet:** alert emails (the rules exist and are tested, but nothing triggers or
+**Not yet:** journey screens in the UI (editor, run now, step results — J4), alert emails (the rules exist and are tested, but nothing triggers or
 sends them), a monitor detail page with check history, a "check now" button in the
 UI, the 30-day cleanup of old results, and any deployed scheduler: checks run only
 while the local API is running. See the Status table in `docs/roadmap.md`.

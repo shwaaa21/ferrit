@@ -20,6 +20,8 @@ export const toHttpError = (error: unknown): HttpError => {
           tag: error._tag,
           ...(typeof error["field"] === "string" ? { field: error["field"] } : {}),
           message: typeof error["message"] === "string" ? error["message"] : "Invalid input",
+          // Script problems carry every line-numbered issue, for the editor.
+          ...(Array.isArray(error["issues"]) ? { issues: error["issues"] } : {}),
         },
       }
     case "NotAuthenticated":
@@ -38,6 +40,12 @@ export const toHttpError = (error: unknown): HttpError => {
       }
     case "QuotaExceeded":
       return { status: 429, body: { tag: error._tag, message: "Quota exceeded" } }
+    case "RunnerError":
+      // Ferrit's own runner failed (not the monitored site); the message is ours, not a cause.
+      return {
+        status: 503,
+        body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The journey runner is unavailable" },
+      }
     case "RepositoryError":
       return { status: 500, body: { tag: "InternalError", message: "Internal error" } }
     default:

@@ -25,7 +25,7 @@ const run = (source: string, options: RunOptions = {}): Promise<JourneyResult> =
   const parsed = parseJourneyScript(source.replaceAll("SITE", site.url))
   if (hasErrors(parsed)) throw new Error(`script doesn't parse: ${JSON.stringify(parsed.issues)}`)
   return runtime.runPromise(Effect.gen(function*() {
-    return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, ...options })
+    return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, blockPrivateNetwork: false, ...options })
   }))
 }
 
@@ -216,6 +216,11 @@ Expect not to see "Wrong password"`, { secrets: new Map([["PASSWORD", Redacted.m
     expect(result.status).toBe("failed")
     expect(failure(result)?.error).toBe("the journey took longer than its 2s limit, so it was stopped here.")
     expect(actions(result).at(-1)?.status).toBe("skipped")
+  })
+
+  it("refuses private network addresses unless allowed", async () => {
+    const result = await run(`Go to SITE`, { blockPrivateNetwork: true })
+    expect(failure(result)?.error).toBe(`${site.url}/ is a private network address, which journeys aren't allowed to visit.`)
   })
 
   it("takes named screenshots", async () => {

@@ -41,7 +41,7 @@ const withRunner = async <A>(config: PlaywrightRunnerConfig, use: (runtime: Mana
 const runWith = (runtime: ManagedRuntime.ManagedRuntime<BrowserRunner, never>, source: string, options: RunOptions = {}) =>
   runtime.runPromiseExit(Effect.gen(function*() {
     const parsed = parseJourneyScript(source.replaceAll("SITE", site.url))
-    return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, ...options })
+    return yield* (yield* BrowserRunner).run(parsed.script, { actionTimeoutMs: 2_000, blockPrivateNetwork: false, ...options })
   }))
 
 const passed = (exit: Exit.Exit<JourneyResult, unknown>): JourneyResult => {

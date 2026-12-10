@@ -1,9 +1,15 @@
-import { Context, DateTime, Duration, Effect, Layer } from "effect"
+import { Cause, Context, DateTime, Duration, Effect, Layer } from "effect"
 import * as Semaphore from "effect/Semaphore"
 import { CheckResult, isSuccessStatus } from "../domain/CheckResult.ts"
-import { Monitor, computeNextCheckAt, redactHeaders } from "../domain/Monitor.ts"
+import { Monitor, computeNextCheckAt, monitorKind, redactHeaders } from "../domain/Monitor.ts"
 import { assertSafeUrl } from "../domain/SsrfGuard.ts"
-import { CheckError, NotFound, RepositoryError, ValidationError } from "../domain/errors.ts"
+import { CheckError, NotFound, RepositoryError, RunnerError, ValidationError } from "../domain/errors.ts"
+import { parseJourneyScript } from "../domain/journey/parseJourneyScript.ts"
+import { summarizeResult } from "../domain/journey/JourneyResult.ts"
+import { DEFAULT_JOURNEY_SETTINGS, secretNamesIn } from "../domain/journey/JourneySettings.ts"
+import { BrowserRunner } from "./journey/BrowserRunner.ts"
+import { JourneyRunRepository } from "./journey/JourneyRunRepository.ts"
+import { SecretStore } from "./secrets/SecretStore.ts"
 import { CheckRepository } from "./CheckRepository.ts"
 import { Clock } from "./Clock.ts"
 import { HttpChecker } from "./HttpChecker.ts"
@@ -14,6 +20,11 @@ import { AlertService } from "./AlertService.ts"
 export interface CheckerOptions {
   /** Delay before the single NetworkError retry. 0 disables waiting (tests). */
   readonly retryDelayMs?: number | undefined
+  /**
+   * Stop journeys reaching private and metadata addresses. Default true; set
+   * false only for local development against sites on your own machine.
+   */
+  readonly blockPrivateNetwork?: boolean | undefined
 }
 
 const DEFAULT_RETRY_DELAY_MS = 500
@@ -40,10 +51,21 @@ const jitteredDelay = (baseMs: number) =>
     : Effect.sleep(Duration.millis(baseMs * (0.5 + Math.random())))
 
 export class CheckerService extends Context.Service<CheckerService, {
+  /**
+   * Checks one monitor now and waits for the result. For journeys, a
+   * RunnerError means Ferrit's runner failed: nothing is recorded against the
+   * monitored site.
+   */
   readonly checkOne: (
     monitorId: string,
-  ) => Effect.Effect<CheckResult, NotFound | ValidationError | RepositoryError>
-  readonly tick: () => Effect.Effect<{ checked: number }, NotFound | ValidationError | RepositoryError>
+  ) => Effect.Effect<CheckResult, NotFound | ValidationError | RepositoryError | RunnerError>
+  /**
+   * Checks every due monitor. HTTP checks run in turn and are counted in
+   * `checked`; due journeys are claimed (rescheduled) and started in the
+   * background, counted in `journeysStarted`, so a slow journey never delays
+   * HTTP checks. The browser runner limits how many journeys run at once.
+   */
+  readonly tick: () => Effect.Effect<{ checked: number; journeysStarted: number }, NotFound | ValidationError | RepositoryError>
   readonly purgeOldResults: (olderThan: DateTime.Utc) => Effect.Effect<number, RepositoryError>
 }>()("ferrit/CheckerService") {
   static readonly layerWithOptions = (options: CheckerOptions = {}) =>
@@ -60,6 +82,14 @@ export class CheckerService extends Context.Service<CheckerService, {
         // Optional: when AlertService is present in the environment, evaluate
         // alert decisions after each check.
         const alertService = yield* Effect.serviceOption(AlertService)
+        // Optional: journey monitors need a browser runner, somewhere to keep
+        // run details, and (for {{secret.*}}) the team's secrets.
+        const browserRunner = yield* Effect.serviceOption(BrowserRunner)
+        const journeyRuns = yield* Effect.serviceOption(JourneyRunRepository)
+        const secretStore = yield* Effect.serviceOption(SecretStore)
+        const blockPrivateNetwork = options.blockPrivateNetwork ?? true
+        // Background journey runs belong to the checker's lifetime.
+        const scope = yield* Effect.scope
 
         const runTransport = (
           monitor: Monitor,
@@ -89,12 +119,85 @@ export class CheckerService extends Context.Service<CheckerService, {
           return attempt(1)
         }
 
+        /** After any check: update the monitor's status and schedule, then let alerting decide. */
+        const recordOutcome = Effect.fn("CheckerService.recordOutcome")(function*(monitor: Monitor, result: CheckResult) {
+          const now = yield* clock.now
+          yield* monitors.update(new Monitor({
+            ...monitor,
+            lastCheckAt: result.checkedAt,
+            lastStatus: result.success ? ("up" as const) : ("down" as const),
+            nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes),
+            updatedAt: now,
+          }))
+          if (alertService._tag === "Some") {
+            yield* alertService.value.evaluate(monitor, result).pipe(
+              Effect.andThen(({ action, notifications }) =>
+                Effect.logInfo(
+                  `alert decision monitor=${monitor.id} action=${action} notifications=${notifications.length}`,
+                )),
+              Effect.catchTag("EmailError", (error) =>
+                Effect.logWarning(`alert delivery failed monitor=${monitor.id} error=${error.message}`)),
+              Effect.catchTag("RepositoryError", (error) =>
+                Effect.logWarning(`alert evaluation failed monitor=${monitor.id} error=${error.message}`)),
+              Effect.catch(() =>
+                Effect.logWarning(`alert evaluation failed monitor=${monitor.id}`)),
+            )
+          }
+        })
+
+        /** Runs a journey monitor's script in the browser runner; the run's details are stored with the check. */
+        const checkJourney = Effect.fn("CheckerService.checkJourney")(function*(monitor: Monitor) {
+          if (browserRunner._tag === "None") {
+            return yield* new ValidationError({ field: "kind", message: "This server can't run journey monitors: no browser runner is configured." })
+          }
+          const parsed = parseJourneyScript(monitor.script ?? "")
+          const firstError = parsed.issues.find((issue) => issue.severity === "error")
+          if (firstError !== undefined) return yield* new ValidationError({ field: "script", message: firstError.message })
+          const settings = monitor.journeySettings ?? DEFAULT_JOURNEY_SETTINGS
+          const secrets = secretStore._tag === "Some"
+            ? yield* secretStore.value.resolve(monitor.teamId, secretNamesIn(monitor.script ?? ""))
+            : new Map()
+          const now = yield* clock.now
+          const id = yield* ids.generate
+          const run = yield* browserRunner.value.run(parsed.script, {
+            browser: settings.browser,
+            device: settings.device,
+            actionTimeoutMs: monitor.timeoutMs,
+            ...(settings.blockRequests !== undefined ? { blockRequests: settings.blockRequests } : {}),
+            secrets,
+            blockPrivateNetwork,
+          })
+          const passed = run.status === "passed"
+          const result = new CheckResult({
+            id,
+            monitorId: monitor.id,
+            checkedAt: now,
+            success: passed,
+            latencyMs: Math.round(run.durationMs),
+            ...(passed ? {} : { errorTag: "JourneyFailed" as const, errorMessage: summarizeResult(run).slice(0, 1000) }),
+          })
+          yield* checks.insert(result)
+          if (journeyRuns._tag === "Some") yield* journeyRuns.value.save(result.id, monitor.id, run)
+          return result
+        })
+
         const checkOne = Effect.fn("CheckerService.checkOne")(function*(monitorId: string) {
           const found = yield* monitors.findById(monitorId)
           if (found._tag === "None" || found.value.deletedAt !== undefined) {
             return yield* new NotFound({ resource: "monitor", id: monitorId })
           }
           const monitor = found.value
+          if (monitorKind(monitor) === "journey") {
+            const result = yield* checkJourney(monitor)
+            yield* recordOutcome(monitor, result)
+            yield* Effect.logInfo(`check monitor=${monitor.id} kind=journey success=${String(result.success)} durationMs=${result.latencyMs}`)
+            return result
+          }
+          return yield* checkHttp(monitor)
+        })
+
+        /** A GET with the monitor's timeout, headers and expected status, retried once on network errors. */
+        const checkHttp = Effect.fn("CheckerService.checkHttp")(function*(monitor: Monitor) {
           yield* assertSafeUrl(monitor.url)
           const now = yield* clock.now
           const started = Date.now()
@@ -134,40 +237,7 @@ export class CheckerService extends Context.Service<CheckerService, {
             })
           }
           yield* checks.insert(result)
-          const updated = new Monitor({
-            id: monitor.id,
-            teamId: monitor.teamId,
-            createdByUserId: monitor.createdByUserId,
-            name: monitor.name,
-            url: monitor.url,
-            intervalMinutes: monitor.intervalMinutes,
-            timeoutMs: monitor.timeoutMs,
-            ...(monitor.expectedStatus !== undefined
-              ? { expectedStatus: monitor.expectedStatus }
-              : {}),
-            ...(monitor.headers !== undefined ? { headers: { ...monitor.headers } } : {}),
-            paused: monitor.paused,
-            lastCheckAt: now,
-            lastStatus: result.success ? ("up" as const) : ("down" as const),
-            nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes),
-            createdAt: monitor.createdAt,
-            updatedAt: now,
-          })
-          yield* monitors.update(updated)
-          if (alertService._tag === "Some") {
-            yield* alertService.value.evaluate(monitor, result).pipe(
-              Effect.andThen(({ action, notifications }) =>
-                Effect.logInfo(
-                  `alert decision monitor=${monitor.id} action=${action} notifications=${notifications.length}`,
-                )),
-              Effect.catchTag("EmailError", (error) =>
-                Effect.logWarning(`alert delivery failed monitor=${monitor.id} error=${error.message}`)),
-              Effect.catchTag("RepositoryError", (error) =>
-                Effect.logWarning(`alert evaluation failed monitor=${monitor.id} error=${error.message}`)),
-              Effect.catch(() =>
-                Effect.logWarning(`alert evaluation failed monitor=${monitor.id}`)),
-            )
-          }
+          yield* recordOutcome(monitor, result)
           yield* Effect.logInfo(
             formatCheckLog({
               monitorId: monitor.id,
@@ -186,11 +256,33 @@ export class CheckerService extends Context.Service<CheckerService, {
               const now = yield* clock.now
               const due = yield* monitors.listDue(now)
               let checked = 0
+              let journeysStarted = 0
               for (const monitor of due) {
-                yield* checkOne(monitor.id)
+                if (monitorKind(monitor) === "journey") {
+                  // Claim it first, so the next tick doesn't start it again while it runs.
+                  yield* monitors.update(new Monitor({ ...monitor, nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes), updatedAt: now }))
+                  if (browserRunner._tag === "None") {
+                    yield* Effect.logWarning(`journey monitor=${monitor.id} skipped: no browser runner on this server`)
+                    continue
+                  }
+                  yield* Effect.forkIn(
+                    checkOne(monitor.id).pipe(
+                      Effect.catch((error) => Effect.logWarning(`journey monitor=${monitor.id} not checked: ${error._tag}: ${"message" in error ? String(error.message) : ""}`)),
+                    ),
+                    scope,
+                  )
+                  journeysStarted += 1
+                  continue
+                }
+                // One monitor's problem (a blocked URL, a database hiccup) must not stop the others being checked.
+                const outcome = yield* Effect.exit(checkHttp(monitor))
+                if (outcome._tag === "Failure") {
+                  yield* Effect.logWarning(`monitor=${monitor.id} not checked: ${String(Cause.squash(outcome.cause))}`)
+                  continue
+                }
                 checked += 1
               }
-              return { checked }
+              return { checked, journeysStarted }
             }),
           )
         })

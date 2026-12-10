@@ -1,5 +1,4 @@
 import { Effect, Layer } from "effect"
-import type { CheckErrorKind } from "../../src/domain/CheckResult.ts"
 import { CheckError } from "../../src/domain/errors.ts"
 import type { HttpCheckInput, HttpCheckOk } from "../../src/application/HttpChecker.ts"
 import { HttpChecker } from "../../src/application/HttpChecker.ts"
@@ -38,7 +37,7 @@ export const makeFakeHttpChecker = () => {
     succeed: (statusCode = 200, latencyMs = 42) => {
       handler = () => Effect.succeed({ statusCode, latencyMs })
     },
-    fail: (kind: CheckErrorKind, message = "boom") => {
+    fail: (kind: CheckError["kind"], message = "boom") => {
       handler = () => Effect.fail(new CheckError({ kind, message }))
     },
     hang: () => {

@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect"
-import { Monitor } from "../domain/Monitor.ts"
+import { Monitor, monitorKind, type MonitorKind } from "../domain/Monitor.ts"
 import { computeNextCheckAt, makeMonitor } from "../domain/Monitor.ts"
+import type { JourneySettings } from "../domain/journey/JourneySettings.ts"
 import type { NotAuthorized, RepositoryError } from "../domain/errors.ts"
 import { NotFound, QuotaExceeded, ValidationError } from "../domain/errors.ts"
 import { PolicyService } from "./PolicyService.ts"
@@ -10,8 +11,13 @@ import { MonitorRepository } from "./MonitorRepository.ts"
 
 export interface CreateMonitorInput {
   readonly teamId: string
+  /** Default `http`. */
+  readonly kind?: MonitorKind | undefined
   readonly name: string
-  readonly url: string
+  /** HTTP monitors only; a journey's URL comes from its script. */
+  readonly url?: string | undefined
+  readonly script?: string | undefined
+  readonly journeySettings?: JourneySettings | undefined
   readonly intervalMinutes: number
   readonly timeoutMs?: number | undefined
   readonly expectedStatus?: string | undefined
@@ -22,6 +28,8 @@ export interface CreateMonitorInput {
 export interface UpdateMonitorPatch {
   readonly name?: string | undefined
   readonly url?: string | undefined
+  readonly script?: string | undefined
+  readonly journeySettings?: JourneySettings | undefined
   readonly intervalMinutes?: number | undefined
   readonly timeoutMs?: number | undefined
   readonly expectedStatus?: string | undefined
@@ -30,6 +38,9 @@ export interface UpdateMonitorPatch {
 }
 
 export const MAX_MONITORS_PER_TEAM = 50
+
+/** Per-action timeout for journeys when none is given; HTTP monitors default to 10s per request. */
+export const DEFAULT_JOURNEY_ACTION_TIMEOUT_MS = 15_000
 
 export class MonitorService extends Context.Service<MonitorService, {
   readonly create: (
@@ -77,10 +88,13 @@ export class MonitorService extends Context.Service<MonitorService, {
           id,
           teamId: input.teamId,
           createdByUserId: actorUserId,
+          kind: input.kind,
           name: input.name,
-          url: input.url,
+          url: input.url ?? "",
+          script: input.script,
+          journeySettings: input.journeySettings,
           intervalMinutes: input.intervalMinutes,
-          timeoutMs: input.timeoutMs ?? 10000,
+          timeoutMs: input.timeoutMs ?? (input.kind === "journey" ? DEFAULT_JOURNEY_ACTION_TIMEOUT_MS : 10000),
           expectedStatus: input.expectedStatus,
           headers: input.headers,
           paused: input.paused ?? false,
@@ -141,8 +155,11 @@ export class MonitorService extends Context.Service<MonitorService, {
           id: existing.id,
           teamId: existing.teamId,
           createdByUserId: existing.createdByUserId,
+          kind: monitorKind(existing),
           name: patch.name ?? existing.name,
           url: patch.url ?? existing.url,
+          script: patch.script ?? existing.script,
+          journeySettings: patch.journeySettings ?? existing.journeySettings,
           intervalMinutes: patch.intervalMinutes ?? existing.intervalMinutes,
           timeoutMs: patch.timeoutMs ?? existing.timeoutMs,
           expectedStatus: patch.expectedStatus ?? existing.expectedStatus,
@@ -159,22 +176,12 @@ export class MonitorService extends Context.Service<MonitorService, {
         const intervalChanged = patch.intervalMinutes !== undefined &&
           patch.intervalMinutes !== existing.intervalMinutes
         const headersChanged = patch.headers !== undefined
-        const nextCheckAt = urlChanged || intervalChanged || headersChanged
+        const scriptChanged = patch.script !== undefined && patch.script !== existing.script
+        const nextCheckAt = urlChanged || intervalChanged || headersChanged || scriptChanged
           ? computeNextCheckAt(now, validated.intervalMinutes)
           : existing.nextCheckAt
         const updated = new Monitor({
-          id: validated.id,
-          teamId: validated.teamId,
-          createdByUserId: validated.createdByUserId,
-          name: validated.name,
-          url: validated.url,
-          intervalMinutes: validated.intervalMinutes,
-          timeoutMs: validated.timeoutMs,
-          ...(validated.expectedStatus !== undefined
-            ? { expectedStatus: validated.expectedStatus }
-            : {}),
-          ...(validated.headers !== undefined ? { headers: { ...validated.headers } } : {}),
-          paused: validated.paused,
+          ...validated,
           ...(existing.lastCheckAt !== undefined ? { lastCheckAt: existing.lastCheckAt } : {}),
           ...(existing.lastStatus !== undefined ? { lastStatus: existing.lastStatus } : {}),
           nextCheckAt,

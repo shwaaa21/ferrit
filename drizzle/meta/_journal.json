@@ -8,6 +8,13 @@
       "when": 1789249375232,
       "tag": "0000_loud_darkstar",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796927233219,
+      "tag": "0001_journey_monitors",
+      "breakpoints": true
     }
   ]
 }

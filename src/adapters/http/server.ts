@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Option, Redacted, Schema } from "effect"
 import { Team } from "../../domain/Team.ts"
 import { CheckResult } from "../../domain/CheckResult.ts"
 import { toSafeJSON } from "../../domain/Monitor.ts"
@@ -17,6 +17,13 @@ import { DrizzleTeamRepositoryLayer } from "../persistence/drizzle/DrizzleTeamRe
 import { DrizzleTeamMemberRepositoryLayer } from "../persistence/drizzle/DrizzleTeamMemberRepository.ts"
 import { DrizzleMonitorRepositoryLayer } from "../persistence/drizzle/DrizzleMonitorRepository.ts"
 import { DrizzleCheckRepositoryLayer } from "../persistence/drizzle/DrizzleCheckRepository.ts"
+import { DrizzleJourneyRunRepositoryLayer } from "../persistence/drizzle/DrizzleJourneyRunRepository.ts"
+import { DrizzleSecretStore } from "../persistence/drizzle/DrizzleSecretStore.ts"
+import { PlaywrightBrowserRunner } from "../browser/PlaywrightBrowserRunner.ts"
+import { BrowserRunner, DEVICES, type BrowserName } from "../../application/journey/BrowserRunner.ts"
+import { JourneyRunRepository } from "../../application/journey/JourneyRunRepository.ts"
+import { TeamSecretsService } from "../../application/secrets/TeamSecretsService.ts"
+import { BROWSERS } from "../../domain/journey/JourneySettings.ts"
 import { createAuth, type FerritAuth } from "../auth/betterAuth.ts"
 import { toHttpError } from "./errorMap.ts"
 
@@ -24,7 +31,7 @@ export interface TestServer {
   readonly baseUrl: string
   readonly close: () => Promise<void>
   /** Runs one scheduler tick (due monitors). Used by dev ticker wiring. */
-  readonly tick: () => Promise<{ checked: number }>
+  readonly tick: () => Promise<{ checked: number; journeysStarted: number }>
 }
 
 const requireEnv = (name: string): string => {
@@ -45,15 +52,65 @@ const ReposLive = Layer.mergeAll(
   DrizzleCheckRepositoryLayer,
 )
 
-const ServicesLive = (databaseUrl: string) => {
-  const infra = InfraLive(databaseUrl)
-  const repos = ReposLive.pipe(Layer.provideMerge(infra))
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive)
-  const withPolicy = PolicyService.layer.pipe(Layer.provideMerge(deps))
-  return Layer.mergeAll(TeamServiceLive, MonitorService.layer, CheckerService.layer).pipe(
-    Layer.provideMerge(Layer.mergeAll(withPolicy, deps)),
-  )
+export interface JourneyServerOptions {
+  /** Engines to offer. Default: chromium. */
+  readonly browsers?: ReadonlyArray<BrowserName>
+  /** Journeys run at once on this server. Default 1. */
+  readonly maxConcurrentRuns?: number
+  /** Let journeys reach private and loopback addresses (local development only). Default false. */
+  readonly allowPrivateNetwork?: boolean
 }
+
+const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "journeys" | "secretsEncryptionKey">) => {
+  const infra = InfraLive(databaseUrl)
+  const repos = Layer.mergeAll(
+    ReposLive,
+    DrizzleJourneyRunRepositoryLayer,
+    ...(options.secretsEncryptionKey === undefined ? [] : [DrizzleSecretStore.layer(Redacted.make(options.secretsEncryptionKey))]),
+  ).pipe(Layer.provideMerge(infra))
+  const journeys = options.journeys === false ? undefined : (options.journeys ?? {})
+  const runner = journeys === undefined
+    ? []
+    : [PlaywrightBrowserRunner.layer({
+      ...(journeys.browsers !== undefined ? { browsers: journeys.browsers } : {}),
+      ...(journeys.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: journeys.maxConcurrentRuns } : {}),
+    })]
+  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, ...runner)
+  const withPolicy = PolicyService.layer.pipe(Layer.provideMerge(deps))
+  const checker = CheckerService.layerWithOptions({ blockPrivateNetwork: journeys?.allowPrivateNetwork !== true })
+  return Layer.mergeAll(
+    TeamServiceLive,
+    MonitorService.layer,
+    checker,
+    ...(options.secretsEncryptionKey === undefined ? [] : [TeamSecretsService.layer]),
+  ).pipe(Layer.provideMerge(Layer.mergeAll(withPolicy, deps)))
+}
+
+/** Reads the journey and secrets settings from the environment (dev server and integration tests). */
+export const journeyOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "journeys" | "secretsEncryptionKey"> => {
+  const enabled = !["0", "false", "no"].includes((env["JOURNEYS_ENABLED"] ?? "1").trim().toLowerCase())
+  const browsers = (env["JOURNEY_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
+  const max = Number(env["JOURNEY_MAX_CONCURRENT_RUNS"] ?? "1")
+  const key = env["SECRETS_ENCRYPTION_KEY"]
+  return {
+    journeys: enabled
+      ? {
+        browsers: browsers.length > 0 ? browsers : ["chromium"],
+        maxConcurrentRuns: Number.isInteger(max) && max > 0 ? max : 1,
+        allowPrivateNetwork: ["1", "true", "yes"].includes((env["JOURNEYS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
+      }
+      : false,
+    ...(key !== undefined && key !== "" ? { secretsEncryptionKey: key } : {}),
+  }
+}
+
+/** Monitor fields shared by create and update, read from a JSON body. */
+const journeyFields = (body: Record<string, unknown> | undefined) => ({
+  ...(typeof body?.["script"] === "string" ? { script: body["script"] } : {}),
+  ...(typeof body?.["journeySettings"] === "object" && body?.["journeySettings"] !== null
+    ? { journeySettings: body["journeySettings"] as never }
+    : {}),
+})
 
 const readBodyBytes = (req: IncomingMessage): Promise<Buffer> =>
   new Promise((resolve, reject) => {
@@ -129,11 +186,15 @@ export interface StartServerOptions {
    * `/api` proxied here, so pass the Vite origin explicitly.
    */
   readonly baseURL?: string | undefined
+  /** Browser journeys: runner settings, or false to run without journeys. Default: Chromium, one at a time. */
+  readonly journeys?: JourneyServerOptions | false
+  /** Base64 32-byte key for team secrets. Without it, the secrets API is off and {{secret.*}} values are missing. */
+  readonly secretsEncryptionKey?: string
 }
 
 export const startServer = async (options: StartServerOptions): Promise<TestServer> => {
   const { port, databaseUrl, secret } = options
-  const services = ServicesLive(databaseUrl)
+  const services = ServicesLive(databaseUrl, options)
   const runtime = ManagedRuntime.make(services)
   const dbForAuth = await runtime.runPromise(Db)
 
@@ -166,6 +227,9 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
     const monitors = yield* MonitorService
     const checker = yield* CheckerService
     const checks = yield* CheckRepository
+    const journeyRuns = yield* JourneyRunRepository
+    const runner = yield* Effect.serviceOption(BrowserRunner)
+    const secrets = yield* Effect.serviceOption(TeamSecretsService)
 
     const url = new URL(req.url ?? "/", "http://localhost")
     const method = (req.method ?? "GET").toUpperCase()
@@ -204,8 +268,10 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
         const created = yield* monitors.create(
           {
             teamId,
+            ...(body?.["kind"] === "journey" || body?.["kind"] === "http" ? { kind: body["kind"] } : {}),
             name: String(body?.["name"] ?? ""),
             url: String(body?.["url"] ?? ""),
+            ...journeyFields(body),
             intervalMinutes: Number(body?.["intervalMinutes"] ?? Number.NaN),
             ...(body?.["timeoutMs"] !== undefined ? { timeoutMs: Number(body["timeoutMs"]) } : {}),
             ...(typeof body?.["expectedStatus"] === "string" ? { expectedStatus: body["expectedStatus"] } : {}),
@@ -251,6 +317,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           {
             ...(typeof body?.["name"] === "string" ? { name: body["name"] } : {}),
             ...(typeof body?.["url"] === "string" ? { url: body["url"] } : {}),
+            ...journeyFields(body),
             ...(body?.["intervalMinutes"] !== undefined ? { intervalMinutes: Number(body["intervalMinutes"]) } : {}),
             ...(body?.["timeoutMs"] !== undefined ? { timeoutMs: Number(body["timeoutMs"]) } : {}),
             ...(typeof body?.["expectedStatus"] === "string" ? { expectedStatus: body["expectedStatus"] } : {}),
@@ -265,6 +332,72 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       }
       if (method === "DELETE") {
         yield* monitors.remove(id, me.userId)
+        return { status: 204, payload: undefined }
+      }
+    }
+
+    // --- journeys ---------------------------------------------------------------
+
+    if (method === "GET" && url.pathname === "/api/journeys/options") {
+      return {
+        status: 200,
+        payload: runner._tag === "Some"
+          ? { enabled: true, browsers: runner.value.browsers, devices: DEVICES, maxConcurrentRuns: runner.value.maxConcurrentRuns, secrets: secrets._tag === "Some" }
+          : { enabled: false, browsers: [], devices: DEVICES, maxConcurrentRuns: 0, secrets: secrets._tag === "Some" },
+      }
+    }
+
+    const checkJourney = /^\/api\/checks\/([^/]+)\/journey$/.exec(url.pathname)
+    if (checkJourney !== null && method === "GET") {
+      const checkId = checkJourney[1] as string
+      const stored = yield* journeyRuns.findByCheckId(checkId)
+      if (Option.isNone(stored)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+      // Read-gate through the monitor so team membership is enforced.
+      yield* monitors.getById(stored.value.monitorId, me.userId)
+      const { result } = stored.value
+      return {
+        status: 200,
+        payload: {
+          checkId,
+          monitorId: stored.value.monitorId,
+          result: {
+            ...result,
+            screenshots: result.screenshots.map((shot, index) => ({ ...shot, url: `/api/checks/${checkId}/screenshots/${index}` })),
+          },
+        },
+      }
+    }
+
+    const checkScreenshot = /^\/api\/checks\/([^/]+)\/screenshots\/(\d+)$/.exec(url.pathname)
+    if (checkScreenshot !== null && method === "GET") {
+      const checkId = checkScreenshot[1] as string
+      const stored = yield* journeyRuns.findByCheckId(checkId)
+      if (Option.isNone(stored)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+      yield* monitors.getById(stored.value.monitorId, me.userId)
+      const png = yield* journeyRuns.screenshot(checkId, Number(checkScreenshot[2]))
+      if (Option.isNone(png)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+      return { status: "binary", contentType: "image/png", bytes: png.value }
+    }
+
+    // --- team secrets (names only; values are write-only) ---------------------------
+
+    const teamSecrets = /^\/api\/teams\/([^/]+)\/secrets(?:\/([^/]+))?$/.exec(url.pathname)
+    if (teamSecrets !== null) {
+      if (secrets._tag === "None") {
+        return { status: 503, payload: { tag: "Unavailable", message: "Secrets need SECRETS_ENCRYPTION_KEY to be set on this server." } }
+      }
+      const teamId = teamSecrets[1] as string
+      const name = teamSecrets[2] === undefined ? undefined : decodeURIComponent(teamSecrets[2])
+      if (name === undefined && method === "GET") {
+        const list = yield* secrets.value.list(teamId, me.userId)
+        return { status: 200, payload: list.map((s) => ({ name: s.name, updatedAt: DateTime.formatIso(s.updatedAt), updatedByUserId: s.updatedByUserId })) }
+      }
+      if (name !== undefined && method === "PUT") {
+        yield* secrets.value.set(teamId, name, Redacted.make(typeof body?.["value"] === "string" ? body["value"] : ""), me.userId)
+        return { status: 204, payload: undefined }
+      }
+      if (name !== undefined && method === "DELETE") {
+        yield* secrets.value.remove(teamId, name, me.userId)
         return { status: 204, payload: undefined }
       }
     }
@@ -291,12 +424,15 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       ),
     ).then(
       (result) => {
-        if (result.status === "passthrough") {
+        if ("webResponse" in result && result.webResponse !== undefined) {
           sendWebResponse(res, result.webResponse).catch(() => {
             send(res, 500, { tag: "InternalError", message: "Internal error" })
           })
-        } else {
-          send(res, result.status, result.payload)
+        } else if ("bytes" in result && result.bytes !== undefined) {
+          res.writeHead(200, { "content-type": result.contentType ?? "application/octet-stream", "cache-control": "private, max-age=86400" })
+          res.end(Buffer.from(result.bytes))
+        } else if (typeof result.status === "number") {
+          send(res, result.status, "payload" in result ? result.payload : undefined)
         }
       },
       (cause) => {
@@ -318,9 +454,11 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
   }
 }
 
-export const startTestServer = async (): Promise<TestServer> =>
+export const startTestServer = async (overrides: Partial<StartServerOptions> = {}): Promise<TestServer> =>
   startServer({
     port: 0,
     databaseUrl: requireEnv("DATABASE_URL"),
     secret: requireEnv("BETTER_AUTH_SECRET"),
+    ...journeyOptionsFromEnv(process.env),
+    ...overrides,
   })

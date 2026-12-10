@@ -1,5 +1,15 @@
 import { DateTime, Effect, Schema } from "effect"
 import { ValidationError } from "./errors.ts"
+import { JourneySettings, DEFAULT_JOURNEY_SETTINGS, validateJourneySettings } from "./journey/JourneySettings.ts"
+import { parseJourneyScript } from "./journey/parseJourneyScript.ts"
+
+/** `http`: a GET with an expected status. `journey`: a browser journey script (docs/journeys.md). */
+export const MonitorKind = Schema.Literals(["http", "journey"])
+export type MonitorKind = typeof MonitorKind.Type
+
+/** Journeys need a real browser per run, so they run at most every 5 minutes. */
+export const MIN_JOURNEY_INTERVAL_MINUTES = 5
+export const MAX_SCRIPT_LENGTH = 20_000
 
 export const IntervalMinutes = Schema.Literals([1, 5, 15, 30, 60])
 export type IntervalMinutes = typeof IntervalMinutes.Type
@@ -8,12 +18,18 @@ export class Monitor extends Schema.Class<Monitor>("Monitor")({
   id: Schema.String,
   teamId: Schema.String,
   createdByUserId: Schema.String,
+  /** Absent on monitors saved before journeys existed: treat as `http` (use `monitorKind`). */
+  kind: Schema.optional(MonitorKind),
   name: Schema.String,
   url: Schema.String,
   intervalMinutes: IntervalMinutes,
   timeoutMs: Schema.Int,
   expectedStatus: Schema.optional(Schema.String),
   headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  /** Journey monitors: the script source, exactly as written. */
+  script: Schema.optional(Schema.String),
+  /** Journey monitors: how the journey runs. */
+  journeySettings: Schema.optional(JourneySettings),
   paused: Schema.Boolean,
   lastCheckAt: Schema.optional(Schema.DateTimeUtc),
   lastStatus: Schema.optional(Schema.Literals(["up", "down"])),
@@ -23,12 +39,18 @@ export class Monitor extends Schema.Class<Monitor>("Monitor")({
   updatedAt: Schema.DateTimeUtc,
 }) {}
 
+export const monitorKind = (monitor: Pick<Monitor, "kind">): MonitorKind => monitor.kind ?? "http"
+
 export interface MakeMonitorInput {
   readonly id: string
   readonly teamId: string
   readonly createdByUserId: string
+  readonly kind?: MonitorKind | undefined
   readonly name: string
+  /** HTTP monitors: required. Journey monitors: ignored; taken from the script's first Go to. */
   readonly url: string
+  readonly script?: string | undefined
+  readonly journeySettings?: JourneySettings | undefined
   readonly intervalMinutes: number
   readonly timeoutMs: number
   readonly expectedStatus?: string | undefined
@@ -83,12 +105,15 @@ export const toSafeJSON = (monitor: Monitor): Record<string, unknown> => ({
   id: monitor.id,
   teamId: monitor.teamId,
   createdByUserId: monitor.createdByUserId,
+  kind: monitorKind(monitor),
   name: monitor.name,
   url: monitor.url,
   intervalMinutes: monitor.intervalMinutes,
   timeoutMs: monitor.timeoutMs,
   ...(monitor.expectedStatus !== undefined ? { expectedStatus: monitor.expectedStatus } : {}),
   ...(monitor.headers !== undefined ? { headers: redactHeaders(monitor.headers) } : {}),
+  ...(monitor.script !== undefined ? { script: monitor.script } : {}),
+  ...(monitor.journeySettings !== undefined ? { journeySettings: monitor.journeySettings } : {}),
   paused: monitor.paused,
   ...(monitor.lastCheckAt !== undefined ? { lastCheckAt: monitor.lastCheckAt } : {}),
   ...(monitor.lastStatus !== undefined ? { lastStatus: monitor.lastStatus } : {}),
@@ -149,6 +174,35 @@ const validateUrl = (url: string): Effect.Effect<string, ValidationError> => {
   }
 }
 
+/**
+ * Checks a journey monitor's script and settings. Its URL (shown in lists and
+ * checked against private addresses) is the script's first Go to.
+ */
+const validateJourney = Effect.fn("Monitor.validateJourney")(function*(input: MakeMonitorInput) {
+  if (input.intervalMinutes < MIN_JOURNEY_INTERVAL_MINUTES) {
+    return yield* fail("intervalMinutes", `Journeys run at most every ${MIN_JOURNEY_INTERVAL_MINUTES} minutes`)
+  }
+  if (input.headers !== undefined || input.expectedStatus !== undefined) {
+    return yield* fail("kind", "Headers and an expected status belong to HTTP monitors")
+  }
+  const script = input.script ?? ""
+  if (script.trim() === "") return yield* fail("script", "Write the journey's script")
+  if (script.length > MAX_SCRIPT_LENGTH) return yield* fail("script", `Scripts are limited to ${MAX_SCRIPT_LENGTH} characters`)
+  const parsed = parseJourneyScript(script)
+  const errors = parsed.issues.filter((issue) => issue.severity === "error")
+  if (errors.length > 0) {
+    return yield* new ValidationError({ field: "script", message: (errors[0] as { message: string }).message, issues: errors })
+  }
+  const first = parsed.script.steps[0]?.actions[0]
+  if (first === undefined || first._tag !== "GoTo" || first.url.startsWith("/") || first.url.includes("{{")) {
+    return yield* fail("script", "Start the journey with a Go to line and a full URL, such as Go to https://example.com")
+  }
+  const settings = input.journeySettings ?? DEFAULT_JOURNEY_SETTINGS
+  const problems = validateJourneySettings(settings)
+  if (problems.length > 0) return yield* fail("journeySettings", problems.join(" "))
+  return { url: first.url, script, settings }
+})
+
 export const makeMonitor = Effect.fn("Monitor.makeMonitor")(function*(
   input: MakeMonitorInput,
 ) {
@@ -165,7 +219,12 @@ export const makeMonitor = Effect.fn("Monitor.makeMonitor")(function*(
   if (!Number.isInteger(input.timeoutMs) || input.timeoutMs < 3000 || input.timeoutMs > 30000) {
     return yield* fail("timeoutMs", "timeoutMs must be an integer between 3000 and 30000")
   }
-  const url = yield* validateUrl(input.url)
+  const kind = input.kind ?? "http"
+  const journey = kind === "journey" ? yield* validateJourney(input) : undefined
+  if (kind === "http" && (input.script !== undefined || input.journeySettings !== undefined)) {
+    return yield* fail("kind", "A script and journey settings belong to journey monitors")
+  }
+  const url = yield* validateUrl(journey?.url ?? input.url)
   const headers = input.headers !== undefined ? yield* validateHeaders(input.headers) : undefined
 
   const base = input.lastCheckAt ?? input.createdAt
@@ -175,12 +234,14 @@ export const makeMonitor = Effect.fn("Monitor.makeMonitor")(function*(
     id: input.id,
     teamId: input.teamId,
     createdByUserId: input.createdByUserId,
+    kind,
     name,
     url,
     intervalMinutes: input.intervalMinutes as IntervalMinutes,
     timeoutMs: input.timeoutMs,
     ...(input.expectedStatus !== undefined ? { expectedStatus: input.expectedStatus } : {}),
     ...(headers !== undefined ? { headers } : {}),
+    ...(journey !== undefined ? { script: journey.script, journeySettings: journey.settings } : {}),
     paused: input.paused,
     ...(input.lastCheckAt !== undefined ? { lastCheckAt: input.lastCheckAt } : {}),
     ...(input.lastStatus !== undefined ? { lastStatus: input.lastStatus } : {}),

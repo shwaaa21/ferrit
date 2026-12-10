@@ -1,6 +1,7 @@
 import { and, eq, isNull, lte, sql } from "drizzle-orm"
 import { DateTime, Effect, Layer, Option } from "effect"
-import { Monitor } from "../../../domain/Monitor.ts"
+import { Monitor, monitorKind } from "../../../domain/Monitor.ts"
+import type { JourneySettings } from "../../../domain/journey/JourneySettings.ts"
 import type { IntervalMinutes } from "../../../domain/Monitor.ts"
 import { NotFound, RepositoryError } from "../../../domain/errors.ts"
 import { MonitorRepository } from "../../../application/MonitorRepository.ts"
@@ -22,13 +23,24 @@ const parseHeaders = (json: string | null, monitorId: string): Record<string, st
   }
 }
 
+const parseSettings = (json: string, monitorId: string): JourneySettings => {
+  try {
+    return JSON.parse(json) as JourneySettings
+  } catch (cause) {
+    throw new RepositoryError({ cause, operation: `MonitorRepository.parseSettings ${monitorId}` })
+  }
+}
+
 const toMonitor = (row: MonitorRow): Monitor =>
   new Monitor({
     id: row.id,
     teamId: row.teamId,
     createdByUserId: row.createdByUserId,
+    kind: row.kind === "journey" ? "journey" : "http",
     name: row.name,
     url: row.url,
+    ...(row.script !== null ? { script: row.script } : {}),
+    ...(row.journeySettingsJson !== null ? { journeySettings: parseSettings(row.journeySettingsJson, row.id) } : {}),
     intervalMinutes: row.intervalMinutes as IntervalMinutes,
     timeoutMs: row.timeoutMs,
     ...(row.expectedStatus !== null ? { expectedStatus: row.expectedStatus } : {}),
@@ -46,8 +58,11 @@ const toRow = (monitor: Monitor) => ({
   id: monitor.id,
   teamId: monitor.teamId,
   createdByUserId: monitor.createdByUserId,
+  kind: monitorKind(monitor),
   name: monitor.name,
   url: monitor.url,
+  script: monitor.script ?? null,
+  journeySettingsJson: monitor.journeySettings !== undefined ? JSON.stringify(monitor.journeySettings) : null,
   intervalMinutes: monitor.intervalMinutes,
   timeoutMs: monitor.timeoutMs,
   expectedStatus: monitor.expectedStatus ?? null,

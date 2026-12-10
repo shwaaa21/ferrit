@@ -2,7 +2,7 @@
 // Runs a journey script file in a real browser and prints the result.
 //
 //   pnpm journey:run <file> [--browser chromium|firefox|webkit] [--device desktop|laptop|tablet|mobile]
-//                           [--headed] [--timeout <seconds per action>] [--out <dir>]
+//                           [--headed] [--timeout <seconds per action>] [--out <dir>] [--block-private]
 //
 // Secrets come from the environment (or .env): {{secret.SHOP_PASSWORD}} reads
 // FERRIT_SECRET_SHOP_PASSWORD. Screenshots and result.json are written to
@@ -60,6 +60,8 @@ const program = Effect.gen(function*() {
     browser,
     device,
     secrets,
+    // A local tool: private addresses (localhost, your LAN) are allowed unless --block-private.
+    blockPrivateNetwork: args.includes("--block-private"),
     ...(timeout === undefined ? {} : { actionTimeoutMs: Number(timeout) * 1000 }),
   })
 }).pipe(Effect.provide(PlaywrightBrowserRunner.layer({ browsers: [browser], headless: !args.includes("--headed") })))

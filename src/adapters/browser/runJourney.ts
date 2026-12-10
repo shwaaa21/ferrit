@@ -6,6 +6,7 @@ import { describeAction, describeTarget } from "../../domain/journey/parseJourne
 import type { ActionResult, FailedRequest, JourneyResult, Screenshot, StepResult } from "../../domain/journey/JourneyResult.ts"
 import { MAX_EVIDENCE_ITEMS } from "../../domain/journey/JourneyResult.ts"
 import { isoDay, makeRandomValues, maskSecrets, resolveVariables, type VariableSources } from "../../domain/journey/variables.ts"
+import { isPrivateHost } from "../../domain/SsrfGuard.ts"
 import { answerCookieBanner } from "./consent.ts"
 import { explainElementFailure, explainNavigationFailure, firstLine } from "./explain.ts"
 import { closestVisibleName, isTimeout, resolveTarget, tooFewMessage, waitUntilGone, type Purpose } from "./targets.ts"
@@ -99,6 +100,8 @@ export const runJourney = async (browser: Browser, script: JourneyScript, option
   const screenshots: Array<Screenshot> = []
   const maskLocators: Array<Locator> = []
   const blocked = new Set<string>()
+  /** Requests stopped because they pointed at a private address. */
+  const privateBlocked: Array<string> = []
   const pendingNotes: Array<string> = []
   let newPage: Page | undefined
   /** An error status on a page load caused by the current action (a click that lands on a 404, say). */
@@ -126,11 +129,27 @@ export const runJourney = async (browser: Browser, script: JourneyScript, option
   const onAbort = () => stop("aborted")
   deps.signal?.addEventListener("abort", onAbort)
 
-  if (options.blockRequests.length > 0) {
+  const hostOf = (url: string): string | undefined => {
+    try {
+      return new URL(url).hostname
+    } catch {
+      return undefined
+    }
+  }
+  const isPrivateUrl = (url: string): boolean => {
+    const host = hostOf(url)
+    return options.blockPrivateNetwork && host !== undefined && /^(https?|wss?):/.test(url) && isPrivateHost(host)
+  }
+  if (options.blockRequests.length > 0 || options.blockPrivateNetwork) {
     await context.route("**/*", (route) => {
       const url = route.request().url()
       if (options.blockRequests.some((pattern) => url.includes(pattern))) {
         blocked.add(url)
+        return route.abort("blockedbyclient")
+      }
+      if (isPrivateUrl(url)) {
+        blocked.add(url)
+        if (privateBlocked.length < MAX_EVIDENCE_ITEMS) privateBlocked.push(url)
         return route.abort("blockedbyclient")
       }
       return route.continue()
@@ -261,6 +280,9 @@ export const runJourney = async (browser: Browser, script: JourneyScript, option
       throw new ActionFailure(`"${url}" isn't a web address.`)
     }
     if (!url.startsWith("/") && baseUrl === undefined) baseUrl = href
+    if (isPrivateUrl(href)) {
+      throw new ActionFailure(`${mask(href)} is a private network address, which journeys aren't allowed to visit.`)
+    }
     let response
     try {
       response = await page.goto(href, { waitUntil: "domcontentloaded", timeout: timeouts.navigation })
@@ -501,6 +523,9 @@ export const runJourney = async (browser: Browser, script: JourneyScript, option
     deps.signal?.removeEventListener("abort", onAbort)
   }
 
+  for (const url of privateBlocked) {
+    if (failedRequests.length < MAX_EVIDENCE_ITEMS) failedRequests.push({ method: "GET", url: clip(mask(url), 300), outcome: "blocked: private network address" })
+  }
   const finalUrl = stopped === undefined ? mask(page.url()) : undefined
   const finalTitle = stopped === undefined ? await page.title().then(mask).catch(() => undefined) : undefined
   await context.close().catch(() => undefined)

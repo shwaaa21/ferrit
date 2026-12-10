@@ -2,18 +2,15 @@ import { Context, type Effect, type Redacted } from "effect"
 import type { JourneyResult } from "../../domain/journey/JourneyResult.ts"
 import type { JourneyScript } from "../../domain/journey/JourneyScript.ts"
 import type { RunnerError } from "../../domain/errors.ts"
+import { BROWSERS, DEVICES, type BrowserName, type Device } from "../../domain/journey/JourneySettings.ts"
 
 // The port for running a journey in a real browser (docs/journeys.md §4, §5).
 // The Playwright adapter lives in adapters/browser/. A journey that fails is a
 // successful run with a failed JourneyResult; RunnerError is only for the
 // runner itself breaking.
 
-export const DEVICES = ["desktop", "laptop", "tablet", "mobile"] as const
-export type Device = (typeof DEVICES)[number]
-
-/** Browser engines: Chromium (Chrome, Edge), Firefox, and WebKit (Safari's engine). */
-export const BROWSERS = ["chromium", "firefox", "webkit"] as const
-export type BrowserName = (typeof BROWSERS)[number]
+export { BROWSERS, DEVICES }
+export type { BrowserName, Device }
 
 export const BROWSER_LABELS: Record<BrowserName, string> = { chromium: "Chromium", firefox: "Firefox", webkit: "WebKit (Safari)" }
 
@@ -33,6 +30,12 @@ export interface RunOptions {
   readonly extraHeaders?: Readonly<Record<string, string>>
   /** Requests whose URL contains any of these are blocked (analytics, ads). */
   readonly blockRequests?: ReadonlyArray<string>
+  /**
+   * Block requests to private, loopback and metadata addresses (the page's own
+   * and any it makes), so a journey can't reach the server's network. Default
+   * true; turned off only for local development and tests.
+   */
+  readonly blockPrivateNetwork?: boolean
 }
 
 export interface ResolvedRunOptions {
@@ -44,6 +47,7 @@ export interface ResolvedRunOptions {
   readonly secrets: ReadonlyMap<string, Redacted.Redacted<string>>
   readonly extraHeaders: Readonly<Record<string, string>>
   readonly blockRequests: ReadonlyArray<string>
+  readonly blockPrivateNetwork: boolean
 }
 
 export const DEFAULT_ACTION_TIMEOUT_MS = 15_000
@@ -63,6 +67,7 @@ export const resolveRunOptions = (options: RunOptions = {}): ResolvedRunOptions 
   secrets: options.secrets ?? new Map(),
   extraHeaders: options.extraHeaders ?? {},
   blockRequests: (options.blockRequests ?? []).filter((pattern) => pattern.trim() !== ""),
+  blockPrivateNetwork: options.blockPrivateNetwork ?? true,
 })
 
 export class BrowserRunner extends Context.Service<BrowserRunner, {
