@@ -14,27 +14,27 @@
   },
   "dependencies": {
     "@effect/platform-node": "4.1.7",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
-    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@main",
-    "@stylexjs/stylex": "^0.19.0",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263",
+    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@6679263",
+    "@stylexjs/stylex": "0.19.2",
     "better-auth": "1.7.4",
     "drizzle-orm": "0.45.2",
     "effect": "4.1.7",
-    "pg": "^8.16.0",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@main"
+    "pg": "8.23.1",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@6679263"
   },
   "devDependencies": {
     "@effect/tsgo": "0.44.0",
     "@effect/vitest": "4.1.7",
-    "@stylexjs/unplugin": "^0.19.0",
-    "@types/node": "^24.13.3",
-    "@types/pg": "^8.15.0",
-    "@vitest/coverage-v8": "^5.0.0",
-    "drizzle-kit": "^0.31.0",
+    "@stylexjs/unplugin": "0.19.2",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "drizzle-kit": "0.31.11",
     "oxlint": "1.82.0",
     "oxlint-tsgolint": "7.0.2001",
     "typescript": "7.0.2",
-    "vite": "^8.2.2",
-    "vitest": "^5.0.0"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }
