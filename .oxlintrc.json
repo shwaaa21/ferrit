@@ -1,8 +1,51 @@
 {
   "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  "plugins": ["typescript", "oxc"],
+  "rules": {},
+  "overrides": [
+    {
+      "files": ["src/domain/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["**/application/**", "**/adapters/**", "**/infrastructure/**", "**/ui/**", "@stylexjs/*", "drizzle-orm", "drizzle-orm/*", "pg", "better-auth", "better-auth/*", "alchemy", "alchemy/*"],
+            "message": "domain/ holds business rules only: no app layers, DB, HTTP, auth, styling or cloud imports (AGENTS.md)."
+          }]
+        }]
+      }
+    },
+    {
+      "files": ["src/application/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["**/adapters/**", "**/infrastructure/**", "**/ui/**", "drizzle-orm", "drizzle-orm/*", "pg", "better-auth", "better-auth/*", "alchemy", "alchemy/*"],
+            "message": "application/ depends on domain/ and effect only; implementations belong in adapters/ (AGENTS.md)."
+          }]
+        }]
+      }
+    },
+    {
+      "files": ["src/adapters/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["**/infrastructure/**", "**/ui/**", "alchemy", "alchemy/*"],
+            "message": "adapters/ must not import infrastructure/ or ui/ (AGENTS.md)."
+          }]
+        }]
+      }
+    },
+    {
+      "files": ["src/ui/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["**/application/**", "**/adapters/**", "**/infrastructure/**", "drizzle-orm", "drizzle-orm/*", "pg"],
+            "message": "ui/ talks to the app only over HTTP; never import application/, adapters/ or the DB (AGENTS.md)."
+          }]
+        }]
+      }
+    }
+  ]
 }

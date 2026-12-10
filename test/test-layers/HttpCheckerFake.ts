@@ -1,8 +1,8 @@
 import { Effect, Layer } from "effect"
-import type { CheckErrorKind } from "../domain/CheckResult.ts"
-import { CheckError } from "../domain/errors.ts"
-import type { HttpCheckInput, HttpCheckOk } from "./HttpChecker.ts"
-import { HttpChecker } from "./HttpChecker.ts"
+import type { CheckErrorKind } from "../../src/domain/CheckResult.ts"
+import { CheckError } from "../../src/domain/errors.ts"
+import type { HttpCheckInput, HttpCheckOk } from "../../src/application/HttpChecker.ts"
+import { HttpChecker } from "../../src/application/HttpChecker.ts"
 
 export interface FakeCheckCall {
   readonly url: string

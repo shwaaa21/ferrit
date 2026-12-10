@@ -1,7 +1,7 @@
 # Ferrit — Architecture
 
 > Status: Proposed — awaiting approval.
-> Effect version: `4.1.7` · TypeScript 7.0.2 · `@effect/ui` (Effect UI) · Vite 8.2.2
+> Effect version: `4.1.7` · TypeScript 7.0.2 · `@effect/ui` (Effect UI, pinned by commit — ADR-017) · Vite 8.4.2
 
 ## 1. Goals
 
@@ -32,12 +32,12 @@ per `repos/effect/LLMS.md` and `ai-docs/src/01_effect/03_services`.
 | Choice | Version | Reason |
 |---|---|---|
 | TypeScript strict | 7.0.2 (tsgo) | `verbatimModuleSyntax`, `erasableSyntaxOnly` already enabled; strict *is* required. |
-| Effect | 4.0.0-rc.112 | Config, Layer, typed errors, Scope, Schedule, Telemetry all needed. Pin RC until stable. |
+| Effect | 4.1.7 (exact) | Config, Layer, typed errors, Scope, Schedule, Telemetry all needed. Exact pin, bumped deliberately. |
 | BetterAuth | latest (to be pinned on install) | Session + email/password with minimal own crypto; integrates with Postgres. Alternative: Auth.js — see ADR-003. |
 | Alchemy | latest (to be pinned) | IaC that abstracts Cloudflare/AWS; `alchemy.run.ts` entry. |
 | StyleX | 0.19 | Compiled atomic CSS; tokens via `defineVars`, variants via `stylex.create` + `stylex.props`. |
-| `@effect/ui` + Vite | snapshot (pkg.pr.new) / 8.2.2 | Effect UI, replaces React + TanStack Query (ADR-005 superseded). |
-| DB | Postgres (prod) + SQLite/D1 (local/Cloudflare fallback) | BetterAuth supports Postgres; effect/sql-pg exists. Alternatives in ADR-004. |
+| `@effect/ui` + Vite | pkg.pr.new snapshot pinned to one commit SHA for ui, ui-kit and ui-devtools (ADR-017) / 8.4.2 | Effect UI, replaces React + TanStack Query (ADR-005 superseded). |
+| DB | Postgres via Drizzle (local Docker, RDS in prod); the early SQLite adapters were removed 2026-12-10 | BetterAuth supports Postgres; effect/sql-pg exists. Alternatives in ADR-004. |
 | ORM/Migration | Drizzle OR effect/sql — decision deferred to M0.2 | Both play with Effect; Drizzle has BetterAuth adapter maturity. |
 | Email | Resend (primary) / AWS SES (alt) behind `EmailService` port |  |
 

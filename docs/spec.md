@@ -1,6 +1,6 @@
 # Ferrit — Uptime Monitoring — Product Specification
 
-> Status: Draft — awaiting approval. No application code scaffolded.
+> Status: Approved and in build. M0–M3 largely implemented; see the Status table in `docs/roadmap.md`.
 > Version: 0.1.0 · 2026-09-09
 
 ## 1. Product summary

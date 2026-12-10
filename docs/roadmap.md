@@ -2,7 +2,36 @@
 
 > Each milestone is a vertical slice: behavior → tests-first → minimal impl → refactor.
 > No milestone is “done” until all **TDD completion criteria** from `docs/spec.md:20` are met.
-> Effect version pinned: `4.0.0-rc.112`. Run `pnpm check` (`tsc -b`), `pnpm lint:oxlint`, `pnpm test`.
+> Stack: Effect `4.1.7` · Effect UI (`@effect/ui`, pinned by commit — ADR-017) · StyleX · BetterAuth · Drizzle/Postgres. Run `pnpm build` (`tsc -b && vite build`), `pnpm lint`, `pnpm test`.
+> Milestone text below predates the move to Effect UI: read "TanStack Query" as `Query.Service`/`Command.Service`, "Tailwind/shadcn" as StyleX tokens, and "RTL" as Effect UI `Story`/`Scene`/`HtmlServer` tests.
+
+---
+
+## Status (updated 2026-12-10)
+
+| Milestone | State | Built | Gaps |
+| --- | --- | --- | --- |
+| M0 Setup | ✅ | Vite + StyleX tokens, Effect services/Layers, vitest, import-boundary lint rules, pinned deps (ADR-017) | — |
+| M1 Auth + personal team | ✅ | BetterAuth sign-up/in/out, session guard on `/api/teams*` + `/api/monitors*`, personal team named after the user | Rate-limit interface |
+| M2 Monitor CRUD + headers | 🟡 | API: list/create/get/patch/delete, quota 50, header validation, ≤1 redirect; UI: create form | Headers stored **plaintext** (UQ-5); no edit / pause / delete UI |
+| M2b Teams & ACL | 🟡 | `PolicyService` roles, `GET /api/teams`, team switcher | Create team, invite, remove, transfer endpoints + UI (blocked on UQ-6); Teams page is a placeholder |
+| M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, `POST /api/monitors/:id/check` | 30-day purge job; prod scheduler (EventBridge) |
+| M4 Email alerts | 🟠 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService`, `EmailService.layerConsole`, Drizzle tables | Not wired: no Drizzle alert repositories, no alert routes, tick doesn't call `AlertService.evaluate`, no SES layer; `AlertHistoryRow` built but unused |
+| M5 Dashboard polish | 🟡 | Admin-style shell with sliding sidebar, page headers, search/status filter/pagination, uptime %, p50/p95, sparkline | No URL routing (nav lives in the Model), no monitor detail page, no skeleton/empty CTA pass, no a11y audit |
+| M6 AWS preview | ⬜ | `Db.ts` RDS TLS handling | Alchemy stacks, CI, header encryption, rate limiting, CloudWatch logs, e2e |
+
+### Next steps, in order
+
+1. ~~**Pin dependencies (ADR-017)**~~ — done 2026-12-10 (`@effect/ui*@6679263`, exact versions; `pnpm build` and `--frozen-lockfile` green).
+2. ~~**Repo tidy-up**~~ — done 2026-12-10: SQLite stack and orphan `domain/User.ts` removed, package renamed `ferrit`, React lint rules replaced by import-boundary rules, fakes moved to `test/test-layers/`.
+3. **Routing**: add `Router` + `AppRoute` (`/`, `/monitors`, `/monitors/:id`, `/teams`, `/settings`) so pages have URLs, Back works and the sidebar renders links. Prerequisite for the detail page.
+4. **Monitor detail page (M5)**: uptime 7d/30d, latency, checks table, masked headers, plus edit / pause / delete (closes the M2 UI gap).
+5. **Wire alerts end to end (M4)**: Drizzle `AlertChannelRepository` + `AlertNotificationRepository`, `PUT /api/monitors/:id/alerts`, call `AlertService.evaluate` after each check in `tick`, recipients editor + alert history on the detail page.
+6. **Teams (M2b)**: decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder with `TeamMembers`.
+7. **Hardening (M6 part 1)**: headers encryption at rest (decide UQ-5), auth + create rate limits, 30-day check purge.
+8. **AWS preview (M6 part 2)**: Alchemy stack, CI (`tsc`, `oxlint`, `vitest`, `vite build`, deploy preview), SES layer, Playwright e2e of J-1..J-4.
+
+Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Slack alerts are the cheapest wins because `AlertChannel` is already a discriminated union.
 
 ---
 

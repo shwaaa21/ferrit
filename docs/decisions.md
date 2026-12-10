@@ -15,7 +15,7 @@
 - **Decision**: All non-trivial app logic in `Effect` with `Context.Tag`/`Layer`, `Schema.TaggedError`, `Config`, `Schedule`/`Retry`, `Scope`. Prefer small services and `Effect.fn`/`Effect.gen` per `repos/effect/LLMS.md`.
 - **Reason**: Typed errors and DI make authZ, validation, retry, and deterministic testing first-class. Better than manual `try/catch` + globals.
 - **Alternatives**: Plain async/await + `zod` + `pino`. Less ceremony, but error types would be stringly, retry/timeout ad-hoc, test fakes harder.
-- **Consequences**: Team must learn Effect idioms; rc.112 pin means occasional API churn (mitigated via `repos/effect` as source of truth). Lint rule: no `any`, no unchecked `as`.
+- **Consequences**: Team must learn Effect idioms; the original `4.0.0-rc.112` pin is now Effect `4.1.7` stable, so API churn comes mainly from the Effect UI snapshots (see ADR-017) (mitigated via `repos/effect` as source of truth). Lint rule: no `any`, no unchecked `as`.
 
 ## ADR-003 — Authentication: BetterAuth
 
@@ -40,6 +40,7 @@
 
 ## ADR-006 — HTTP framework: Effect HttpApi (preferred), fallback Hono
 
+- **Status (2026-12-10)**: Neither was adopted yet. The API is a small hand-rolled `node:http` router (`src/adapters/http/server.ts`) that calls Effect services through a `ManagedRuntime` and maps typed errors in `errorMap.ts`. Moving to `HttpApi` (now stable in Effect 4.1.7) is still preferred once the route count grows.
 - **Decision**: Use `effect` HttpApi/HttpApiBuilder if stable in rc.112 for typed endpoints + error mapping; otherwise thin Hono server that calls Effect services.
 - **Reason**: HttpApi gives typed `HttpApiEndpoint` and integrates with Effect errors/Layers naturally. Hono is proven on Workers but would require manual mapping.
 - **Alternatives**: Hono only, Elysia, Express.
@@ -54,6 +55,7 @@
 
 ## ADR-008 — Design system: Tailwind + shadcn/ui as primitives, not theme
 
+- **Status**: **Superseded** (2026-09-14, "migrate to styleX"). Styling is StyleX: tokens in `src/ui/tokens.stylex.ts` (light/dark via `prefers-color-scheme`), styles colocated with `stylex.create`, small primitives in `src/ui/components/ui/`. The original text is kept below for history.
 - **Decision**: Tailwind v4 with custom tokens (`--ferrit-*`) + shadcn components restyled to Ferrit's visual language. Define tokens, typography, color, spacing, dark-mode, a11y in `architecture.md:9.2`.
 - **Reason**: shadcn gives accessible primitives without locking into a look; Tailwind tokens make theming trivial and keep UI focused on presentation.
 - **Alternatives**: Unmodified shadcn theme (off-brand), Chakra/MUI (heavy, opinionated).
@@ -114,3 +116,11 @@
 - **Reason**: User required custom headers (PA-2 revised) for auth-protected uptime checks.
 - **Alternatives**: No headers (rejected), free-form headers without allowlist (unsafe — SSRF/hop-by-hop risk).
 - **Consequences**: Adds `headers_json` column (encrypted), header validation in domain, redaction in logs/traces, new tests for SSRF/secret-leak. Needs follow-up on allowlist exact set and encryption scheme (UQ-5).
+
+## ADR-017 — Install dependencies from fixed versions (pin Effect UI snapshots by commit)
+
+- **Status**: Accepted, 2026-12-10.
+- **Decision**: Every dependency resolves to one exact build. `@effect/ui`, `@effect/ui-kit` and `@effect/ui-devtools` are installed from pkg.pr.new pinned to the **same commit SHA** (`https://pkg.pr.new/Effect-TS/ui/@effect/ui@<sha>`), never `@main`. `effect`, other `@effect/*` packages and core tooling use exact versions. Upgrades are deliberate commits that change `package.json` and `pnpm-lock.yaml` together. Rule text lives in `AGENTS.md` → Stack.
+- **Reason**: `@main` is a moving target. In December 2026 the snapshots on `main` were republished, so (1) the committed lockfile no longer installed (`ERR_PNPM_TARBALL_INTEGRITY`), and (2) a fresh install pulled an `@effect/ui-kit` that imports `@effect/ui/Virtualizer` from an `@effect/ui` build that doesn't have it, breaking `vite build` and the dev overlay. Pinning makes installs reproducible and keeps the three UI packages in step.
+- **Alternatives**: Keep `@main` and regenerate the lockfile when it breaks (non-reproducible, breaks CI at random); wait for npm releases of `@effect/ui` (not published yet).
+- **Consequences**: Picking up framework fixes needs a manual SHA bump; choose a SHA where all three packages are published together and `pnpm build` passes. `admin-app-effect` already follows this pattern (`@6679263`).

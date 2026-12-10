@@ -4,15 +4,20 @@ This file is the canonical AI-context for agents working in `app/`. Keep it shor
 
 ## Stack (pinned)
 
-- Effect `4.1.7` · TypeScript 7.0.2 (tsgo) · `@effect/ui` (Effect UI, Elm-architecture; snapshot build) · Vite 8.2.2 · StyleX · BetterAuth · Alchemy
+- Effect `4.1.7` · TypeScript 7.0.2 (tsgo) · `@effect/ui` (Effect UI, Elm-architecture; snapshot pinned by commit) · Vite 8.4.2 · StyleX · BetterAuth · Drizzle/Postgres · Alchemy (planned, M6)
 - Frontend framework is **Effect UI** (`@effect/ui`, `@effect/ui-kit`), not React. Read `node_modules/@effect/ui/AGENTS.md` (+ `LLMS.md` in the Effect-TS/ui repo) before writing UI. Components are `Html.component` (`Schema` props/model/message), pure `init`/`update`/`view`, side effects as `Command`s, data via `Query.Service`, `Component.provide` Layers. `@effect/ui-kit` styled reference: https://www.effectcn.com/
 - Use installed `effect` package for APIs. Use `repos/effect/` as reference only — do not import from it. Read `repos/effect/LLMS.md` before writing Effect code.
+- **Install from fixed versions only (ADR-017).** Every dependency resolves to one exact build:
+  - `@effect/ui`, `@effect/ui-kit` and `@effect/ui-devtools` come from pkg.pr.new pinned to a **commit SHA** (`…/@effect/ui@<sha>`), never `@main` or a branch. All three use the **same SHA**: mixed snapshots break the build (e.g. ui-kit importing an `@effect/ui` module that doesn't exist yet).
+  - `effect`, `@effect/*` (non-UI), `typescript` and other core tooling use exact versions, no `^`/`~`.
+  - Upgrade deliberately: bump the SHA/version in `package.json`, run `pnpm install`, then `pnpm build`, `pnpm test` and `pnpm lint`, and commit `package.json` + `pnpm-lock.yaml` together in one commit that says what moved.
+  - `pnpm install --frozen-lockfile` must succeed from a clean checkout. If it fails with `ERR_PNPM_TARBALL_INTEGRITY`, something is pinned to a moving target: pin it, don't regenerate the lockfile around it.
 
-## Architectural boundaries (enforced)
+## Architectural boundaries (enforced by `no-restricted-imports` in `.oxlintrc.json`)
 
 - `domain/` — business concepts & rules only. May import `effect/Schema`/`Data`. **Must not** import Alchemy, StyleX, DB, HTTP framework, or cloud provider.
 - `application/` — use-cases & Effect services (ports). Depends on `domain/` + `effect`. Defines `Context.Tag`/`Layer`, `Schema.TaggedError`s, `Config`, retry/timeout policies. **Must not** import `adapters/`, `infrastructure/`, `ui/`.
-- `adapters/` — implements `application/` ports: HTTP (HttpApi/Hono), persistence (SqlClient/Drizzle), auth (BetterAuth), email, checker (fetch). Maps infra types to domain errors.
+- `adapters/` — implements `application/` ports: HTTP (hand-rolled `node:http` router in `adapters/http/server.ts`), persistence (Drizzle/Postgres), auth (BetterAuth), email, checker (fetch). Maps infra types to domain errors.
 - `infrastructure/` — Alchemy stacks only. Not imported by `domain/`/`application/`/`adapters/`. Cloud-specific code lives here.
 - `ui/` — Effect UI + Vite presentation. Calls application only via HTTP `fetch` (`Query.Service`/`Command`s); never imports `application/` services or DB directly.
 - `test/test-layers/` — reusable test Layers/fixtures (InMemory repos, Fake Email/Checker, Fixed Clock).
@@ -46,9 +51,10 @@ Route handlers translate transport input → application commands and typed erro
 
 ## Current project phase
 
-- Spec updated per owner decisions 2026-09-09 (redirects ≤1, 2-failures, headers, teams, AWS). **Do not scaffold app code or create prod infra until spec is re-approved.**
+- M0–M3 are largely built (auth, personal teams, monitor CRUD API, checker + dev ticker, dashboard). M4 alerts exist in domain/application only. See **Status** at the top of `docs/roadmap.md` for what's done, the gaps, and the next steps in order.
+- **No prod infra yet**: the AWS/Alchemy preview stack (M6) is not started.
 - Open follow-ups: UQ-3 (quotas), UQ-4 (branding), UQ-5 (headers allowlist/encryption), UQ-6 (invite flow) — see `docs/spec.md:2`.
-- After re-approval, implement milestone-by-milestone (M0 → M6) in order, updating this file if conventions change.
+- Keep `docs/roadmap.md` **Status** current when a slice lands.
 
 ## Package manager
 

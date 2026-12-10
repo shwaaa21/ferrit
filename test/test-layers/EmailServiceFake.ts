@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect"
-import { EmailError } from "../domain/errors.ts"
-import type { EmailMessage } from "./EmailService.ts"
-import { EmailService } from "./EmailService.ts"
+import { EmailError } from "../../src/domain/errors.ts"
+import type { EmailMessage } from "../../src/application/EmailService.ts"
+import { EmailService } from "../../src/application/EmailService.ts"
 
 const transientError = () =>
   new EmailError({ kind: "ProviderError", message: "SES temporary rejection", retryable: true })
