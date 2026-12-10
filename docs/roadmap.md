@@ -31,6 +31,22 @@
 7. **Hardening (M6 part 1)**: headers encryption at rest (decide UQ-5), auth + create rate limits, 30-day check purge.
 8. **AWS preview (M6 part 2)**: Alchemy stack, CI (`tsc`, `oxlint`, `vitest`, `vite build`, deploy preview), SES layer, Playwright e2e of J-1..J-4.
 
+### Journeys (current focus)
+
+Browser journey monitors with plain-English scripts, authored by describing or recording them, on the team's own AI key — design in `docs/journeys.md`, pricing in `docs/pricing.md`, decisions ADR-018 to ADR-020.
+
+| Slice | State | Scope |
+| --- | --- | --- |
+| J1 Script language | ✅ parser built | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/journey/`); journey settings schema lands with J3 |
+| J2 Runner | ⬜ | Playwright adapter, target resolution, failure explanations, timeouts, artefacts, local fixture-site tests, `pnpm journey:run` |
+| J3 Journey monitors | ⬜ | `kind: "journey"` monitors, scheduling, per-step results, secrets |
+| J4 UI | ⬜ | Editor with live validation, "Run now", screenshots, history |
+| J5 Production runner | ⬜ | Browser worker, concurrency, artefact storage, alerting |
+| J6 Describe it | 🟡 port built | Provider-neutral `LanguageModel` port + `ModelProviders` registry built and tested (ADR-020); next: team AI settings with encrypted keys, first adapter, the authoring agent (ADR-019) |
+| J7 Record it | ⬜ | Click-through recorder, optional AI tidy-up |
+| J8 Fix it | ⬜ | AI repair suggestions for failing journeys, shown as diffs |
+| J9 Triage | ⬜ | After two failures in a row, AI decides site broken vs script stale before alerting; verified fixes in the alert, optional auto-apply with undo |
+
 Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Slack alerts are the cheapest wins because `AlertChannel` is already a discriminated union.
 
 ---

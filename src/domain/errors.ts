@@ -44,3 +44,15 @@ export class EmailError extends Schema.TaggedError<EmailError>()("EmailError", {
   message: Schema.String,
   retryable: Schema.Boolean,
 }) {}
+
+/**
+ * A call to a team's AI provider failed. `kind` says what to tell the user:
+ * a bad key, the provider's rate limit, the provider being down, a refusal, a
+ * request the provider rejected, or a provider Ferrit has no adapter for.
+ */
+export class ModelError extends Schema.TaggedError<ModelError>()("ModelError", {
+  kind: Schema.Literals(["Auth", "RateLimited", "Unavailable", "Refused", "InvalidRequest", "UnsupportedProvider"]),
+  provider: Schema.String,
+  message: Schema.String,
+  retryable: Schema.Boolean,
+}) {}
