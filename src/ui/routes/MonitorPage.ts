@@ -133,7 +133,7 @@ const styles = stylex.create({
   lastCheck: { display: "flex", flexDirection: "column", gap: 8 },
   lastLine: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: "0.875rem", color: tokens.fg },
   lastError: { margin: 0, fontSize: "0.875rem", color: tokens.dangerText, fontWeight: 500 },
-  link: { fontSize: "0.875rem", color: tokens.accent, textDecoration: "none", fontWeight: 500 },
+  link: { fontSize: "0.875rem", color: tokens.accentText, textDecoration: "none", fontWeight: 500 },
   muted: { margin: 0, fontSize: "0.875rem", color: tokens.fgMuted },
   form: { display: "flex", flexDirection: "column", gap: 16, maxWidth: 760 },
   script: { margin: 0, padding: 12, borderRadius: tokens.radiusSm, backgroundColor: tokens.bgSubtle, fontFamily: tokens.fontMono, fontSize: "0.8125rem", lineHeight: 1.55, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: tokens.fg },

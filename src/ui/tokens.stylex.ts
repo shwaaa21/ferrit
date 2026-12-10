@@ -37,6 +37,12 @@ export const tokens = stylex.defineVars({
   // above stays for the logo, focus outlines and other non-text accents.
   accentSolid: "hsl(19 100% 41%)",
   accentSolidHover: "hsl(19 100% 36%)",
+  // Orange as text (links): deeper in light mode for 4.9:1 on the page
+  // background; dark mode's brighter orange is already 8.7:1.
+  accentText: {
+    default: "hsl(19 100% 39%)",
+    "@media (prefers-color-scheme: dark)": "hsl(25 100% 62%)",
+  },
   statusUp: "hsl(160 84% 39%)",
   statusDown: "hsl(0 84% 60%)",
   statusPaused: "hsl(240 5% 65%)",

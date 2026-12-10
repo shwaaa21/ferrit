@@ -55,7 +55,7 @@ const styles = stylex.create({
   authTitle: { margin: 0, fontSize: "1.75rem", fontWeight: 650, letterSpacing: "-0.02em", color: tokens.fg },
   authSub: { margin: 0, marginTop: 8, marginBottom: 24, fontSize: "0.9375rem", lineHeight: 1.5, color: tokens.fgMuted },
   switcher: { margin: 0, marginTop: 20, textAlign: "center", fontSize: "0.875rem", color: tokens.fgMuted },
-  switcherButton: { backgroundColor: "transparent", borderWidth: 0, padding: 0, fontSize: "0.875rem", fontWeight: 600, color: tokens.accent, cursor: "pointer", textDecorationLine: "none", ":hover": { textDecorationLine: "underline" } },
+  switcherButton: { backgroundColor: "transparent", borderWidth: 0, padding: 0, fontSize: "0.875rem", fontWeight: 600, color: tokens.accentText, cursor: "pointer", textDecorationLine: "none", ":hover": { textDecorationLine: "underline" } },
   finePrint: { margin: 0, marginTop: 24, textAlign: "center", fontSize: "0.75rem", lineHeight: 1.6, color: tokens.fgMuted },
 })
 
