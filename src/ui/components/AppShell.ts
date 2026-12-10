@@ -1,11 +1,11 @@
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { Schema } from "effect"
+import { Command, UiSchema } from "@effect/ui"
+import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Effect, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
 import * as stylex from "@stylexjs/stylex"
 import { sx } from "../sx.ts"
 import { tokens } from "../tokens.stylex.ts"
-import { fieldStyles } from "./fieldStyles.ts"
-import { Icon } from "./icons.ts"
+import { Icon, type IconName } from "./icons.ts"
 import { TeamSwitcher, type TeamOption } from "./TeamSwitcher.ts"
 import { TeamOptionSchema } from "../lib/teams.ts"
 
@@ -13,47 +13,152 @@ export type AppNavId = "overview" | "monitors" | "teams" | "settings"
 
 const AppNavIdSchema = Schema.Literals(["overview", "monitors", "teams", "settings"])
 
-export const NAV_ITEMS: ReadonlyArray<{ id: AppNavId; label: string; icon: "LayoutDashboard" | "Activity" | "Users" | "Settings" }> = [
-  { id: "overview", label: "Overview", icon: "LayoutDashboard" },
-  { id: "monitors", label: "Monitors", icon: "Activity" },
-  { id: "teams", label: "Teams", icon: "Users" },
-  { id: "settings", label: "Settings", icon: "Settings" },
+export const NAV_GROUPS: ReadonlyArray<{
+  readonly label: string
+  readonly items: ReadonlyArray<{ readonly id: AppNavId; readonly label: string; readonly icon: IconName }>
+}> = [
+  {
+    label: "Monitoring",
+    items: [
+      { id: "overview", label: "Overview", icon: "LayoutDashboard" },
+      { id: "monitors", label: "Monitors", icon: "Activity" },
+    ],
+  },
+  {
+    label: "Workspace",
+    items: [
+      { id: "teams", label: "Teams", icon: "Users" },
+      { id: "settings", label: "Settings", icon: "Settings" },
+    ],
+  },
 ]
 
+export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items)
+
+/** The section a nav item sits in, for page breadcrumbs. */
+export const navSection = (id: AppNavId): string =>
+  NAV_GROUPS.find((group) => group.items.some((item) => item.id === id))?.label ?? ""
+
+export const navLabel = (id: AppNavId): string => NAV_ITEMS.find((item) => item.id === id)?.label ?? ""
+
+// Geometry: the rail is 68px wide and every icon (logo, nav, avatar) sits on
+// its 34px centre line in both states, so collapsing only slides the edge in
+// and fades the text; nothing jumps.
+const EXPANDED = 248
+const COLLAPSED = 68
+const NARROW = "@media (max-width: 767px)"
+const EASE = "cubic-bezier(0.4, 0, 0.2, 1)"
+const DURATION = "300ms"
+
 const styles = stylex.create({
-  root: { display: "flex", minHeight: "100svh", backgroundColor: tokens.bg, color: tokens.fg, fontFamily: tokens.fontSans },
+  root: { minHeight: "100svh", backgroundColor: tokens.bg, color: tokens.fg, fontFamily: tokens.fontSans },
+
+  // --- sidebar -------------------------------------------------------------
   sidebar: {
-    width: 264, flexShrink: 0, position: "sticky", top: 0, height: "100svh", display: "flex", flexDirection: "column", gap: 20,
-    borderRightWidth: 1, borderRightStyle: "solid", borderRightColor: tokens.border, backgroundColor: tokens.bg, padding: 16,
-    "@media (max-width: 767px)": { display: "none", position: "fixed", zIndex: 50, left: 0, top: 0, bottom: 0, height: "100dvh", boxShadow: tokens.shadowMd },
+    position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 50,
+    width: EXPANDED,
+    backgroundColor: tokens.bg,
+    borderRightWidth: 1, borderRightStyle: "solid", borderRightColor: tokens.border,
+    transform: { default: "none", [NARROW]: "translateX(-100%)" },
+    boxShadow: { default: null, [NARROW]: tokens.shadowMd },
   },
-  rail: { width: 68, paddingLeft: 12, paddingRight: 12, alignItems: "center" },
-  drawerOpen: { "@media (max-width: 767px)": { display: "flex", width: 264, alignItems: "stretch" } },
-  backdrop: { display: "none", "@media (max-width: 767px)": { display: "block", position: "fixed", inset: 0, zIndex: 40, backgroundColor: "hsl(0 0% 0% / 0.4)", borderWidth: 0, padding: 0, cursor: "pointer" } },
-  brand: { display: "flex", alignItems: "center", gap: 8, width: "100%", paddingLeft: 8, paddingRight: 8, paddingTop: 4, paddingBottom: 4 },
-  brandCenter: { paddingLeft: 0, paddingRight: 0, flexDirection: "column" },
-  logo: { display: "flex", alignItems: "center", justifyContent: "center", height: 32, width: 32, flexShrink: 0, borderRadius: tokens.radiusSm, backgroundColor: tokens.accent, color: "#fff" },
-  brandName: { flexGrow: 1, fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  collapseToggle: { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 28, width: 28, flexShrink: 0, borderWidth: 0, borderRadius: tokens.radiusSm, backgroundColor: "transparent", color: tokens.fgMuted, cursor: "pointer", ":hover": { backgroundColor: tokens.bgSubtle, color: tokens.fg } },
-  nav: { display: "flex", flexDirection: "column", gap: 4, width: "100%" },
-  navLabel: { margin: 0, paddingLeft: 12, paddingRight: 12, paddingTop: 0, paddingBottom: 4, fontSize: 12, fontWeight: 500, color: tokens.fgMuted },
-  navItem: { display: "flex", alignItems: "center", gap: 10, width: "100%", borderWidth: 0, borderRadius: tokens.radiusSm, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, fontSize: 14, fontFamily: tokens.fontSans, backgroundColor: "transparent", color: tokens.fgMuted, cursor: "pointer", textAlign: "left", ":hover": { backgroundColor: tokens.bgSubtle, color: tokens.fg } },
-  navItemCenter: { justifyContent: "center", paddingLeft: 0, paddingRight: 0 },
+  sidebarCollapsed: { width: { default: COLLAPSED, [NARROW]: EXPANDED } },
+  sidebarOpen: { transform: "none" },
+  animated: {
+    transitionProperty: "width, transform, margin-left, opacity, grid-template-rows",
+    transitionDuration: { default: DURATION, "@media (prefers-reduced-motion: reduce)": "0ms" },
+    transitionTimingFunction: EASE,
+  },
+  inner: { display: "flex", flexDirection: "column", height: "100%", overflowX: "hidden", overflowY: "auto", padding: 12 },
+
+  brand: { display: "flex", alignItems: "center", gap: 10, height: 44, paddingLeft: 6, marginBottom: 12, flexShrink: 0 },
+  logo: { display: "flex", alignItems: "center", justifyContent: "center", height: 32, width: 32, flexShrink: 0, borderRadius: tokens.radiusSm, backgroundColor: tokens.accent, color: tokens.accentFg },
+  brandName: { fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em", whiteSpace: "nowrap" },
+  brandTag: { marginLeft: "auto", paddingTop: 2, paddingBottom: 2, paddingLeft: 8, paddingRight: 8, borderRadius: 999, backgroundColor: tokens.bgSubtle, color: tokens.fgMuted, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" },
+  closeButton: { display: { default: "none", [NARROW]: "inline-flex" } },
+
+  // Text that slides out of view with the edge, rather than snapping away.
+  fadeText: { whiteSpace: "nowrap", opacity: 1 },
+  fadeTextHidden: { opacity: { default: 0, [NARROW]: 1 } },
+
+  nav: { display: "flex", flexDirection: "column", gap: 16, flexGrow: 1 },
+  group: { display: "flex", flexDirection: "column", gap: 2 },
+  groupLabel: { margin: 0, height: 24, display: "flex", alignItems: "center", paddingLeft: 14, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: tokens.fgMuted, whiteSpace: "nowrap" },
+  navItem: {
+    display: "flex", alignItems: "center", gap: 12, width: "100%", height: 36,
+    borderWidth: 0, borderRadius: tokens.radiusSm, paddingLeft: 14, paddingRight: 14,
+    fontSize: 14, fontWeight: 500, fontFamily: tokens.fontSans, textAlign: "left", whiteSpace: "nowrap",
+    backgroundColor: { default: "transparent", ":hover": tokens.bgSubtle },
+    color: { default: tokens.fgMuted, ":hover": tokens.fg },
+    cursor: "pointer",
+    outlineStyle: "none",
+    boxShadow: { default: null, ":focus-visible": `0 0 0 2px ${tokens.accent}` },
+  },
   navItemActive: { backgroundColor: tokens.bgSubtle, color: tokens.fg, fontWeight: 600 },
-  sideFooter: { marginTop: "auto", display: "flex", flexDirection: "column", gap: 12, width: "100%", borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: tokens.border, paddingTop: 16 },
-  sideFooterCenter: { alignItems: "center" },
-  userBlock: { display: "flex", flexDirection: "column", gap: 2, paddingLeft: 12, paddingRight: 12 },
-  userName: { margin: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  userEmail: { margin: 0, marginTop: 2, fontSize: 12, color: tokens.fgMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  signOut: { display: "flex", alignItems: "center", gap: 10, width: "100%", borderWidth: 0, borderRadius: tokens.radiusSm, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, fontSize: 14, fontFamily: tokens.fontSans, backgroundColor: "transparent", color: tokens.fgMuted, cursor: "pointer", textAlign: "left", ":hover": { backgroundColor: tokens.bgSubtle, color: tokens.fg } },
-  signOutCenter: { justifyContent: "center", paddingLeft: 0, paddingRight: 0 },
-  column: { flexGrow: 1, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column" },
-  header: { position: "sticky", top: 0, zIndex: 30, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: tokens.border, backgroundColor: tokens.bg },
-  headerInner: { marginLeft: "auto", marginRight: "auto", maxWidth: tokens.maxWidth, display: "flex", alignItems: "center", gap: 12, paddingLeft: 24, paddingRight: 24, paddingTop: 16, paddingBottom: 16 },
-  menuButton: { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 36, width: 36, flexShrink: 0, borderRadius: tokens.radiusSm, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border, backgroundColor: "transparent", color: tokens.fg, cursor: "pointer", "@media (min-width: 768px)": { display: "none" } },
-  search: { width: "100%", maxWidth: 480, minWidth: 120, flexGrow: 1, flexShrink: 1, "::placeholder": { color: tokens.fgMuted } },
-  content: { marginLeft: "auto", marginRight: "auto", width: "100%", maxWidth: tokens.maxWidth, paddingLeft: 24, paddingRight: 24, paddingTop: 32, paddingBottom: 32 },
+  navIcon: { display: "flex", flexShrink: 0 },
+
+  footer: { display: "flex", flexDirection: "column", gap: 8, marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: tokens.border },
+  // grid-template-rows 1fr → 0fr animates the switcher's height down to nothing.
+  collapsible: { display: "grid", gridTemplateRows: "1fr", opacity: 1 },
+  collapsibleHidden: { gridTemplateRows: { default: "0fr", [NARROW]: "1fr" }, opacity: { default: 0, [NARROW]: 1 }, pointerEvents: { default: "none", [NARROW]: "auto" } },
+  collapsibleInner: { minHeight: 0, overflow: "hidden", paddingBottom: 4 },
+  user: { display: "flex", alignItems: "center", gap: 10, paddingLeft: 6, minHeight: 44 },
+  avatar: { display: "grid", placeItems: "center", width: 32, height: 32, flexShrink: 0, borderRadius: 999, backgroundColor: tokens.bgSubtle, color: tokens.fg, fontSize: 12, fontWeight: 700 },
+  userText: { minWidth: 0, lineHeight: 1.3 },
+  userName: { fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" },
+  userEmail: { fontSize: 12, color: tokens.fgMuted, overflow: "hidden", textOverflow: "ellipsis" },
+
+  // The round handle on the sidebar's edge, as in CartShark; its chevron turns over.
+  handle: {
+    display: { default: "inline-flex", [NARROW]: "none" },
+    position: "absolute", top: 22, right: -13, zIndex: 1,
+    alignItems: "center", justifyContent: "center", width: 26, height: 26, padding: 0,
+    borderWidth: 1, borderStyle: "solid", borderColor: tokens.border, borderRadius: 999,
+    backgroundColor: tokens.bg, boxShadow: tokens.shadowSm,
+    color: { default: tokens.fgMuted, ":hover": tokens.fg },
+    cursor: "pointer",
+    outlineStyle: "none",
+  },
+  handleIcon: { display: "flex", transform: "rotate(0deg)" },
+  handleIconCollapsed: { transform: "rotate(180deg)" },
+  handleIconAnimated: {
+    transitionProperty: "transform",
+    transitionDuration: { default: DURATION, "@media (prefers-reduced-motion: reduce)": "0ms" },
+    transitionTimingFunction: EASE,
+  },
+
+  iconButton: {
+    display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, flexShrink: 0, padding: 0,
+    borderWidth: 0, borderRadius: tokens.radiusSm,
+    backgroundColor: { default: "transparent", ":hover": tokens.bgSubtle },
+    color: { default: tokens.fgMuted, ":hover": tokens.fg },
+    cursor: "pointer",
+  },
+  backdrop: {
+    display: { default: "none", [NARROW]: "block" },
+    position: "fixed", inset: 0, zIndex: 40, borderWidth: 0, padding: 0, cursor: "pointer",
+    backgroundColor: "hsl(0 0% 0% / 0.4)",
+  },
+
+  // --- page column -----------------------------------------------------------
+  main: { marginLeft: { default: EXPANDED, [NARROW]: 0 }, minWidth: 0 },
+  mainCollapsed: { marginLeft: { default: COLLAPSED, [NARROW]: 0 } },
+  topbar: {
+    display: { default: "none", [NARROW]: "flex" },
+    position: "sticky", top: 0, zIndex: 30, alignItems: "center", gap: 8, height: 56, paddingLeft: 12, paddingRight: 12,
+    backgroundColor: tokens.bg, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: tokens.border,
+  },
+  topbarBrand: { display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 700 },
+  topbarLogo: { height: 28, width: 28 },
+  content: {
+    marginLeft: "auto", marginRight: "auto", width: "100%", maxWidth: tokens.maxWidth,
+    paddingTop: { default: 40, [NARROW]: 24 }, paddingBottom: { default: 40, [NARROW]: 24 },
+    paddingLeft: { default: 40, [NARROW]: 16 }, paddingRight: { default: 40, [NARROW]: 16 },
+  },
 })
+
+const initials = (name: string | undefined, email: string | undefined): string =>
+  (name ?? email ?? "?").split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("")
 
 export const AppShellProps = Schema.Struct({
   teams: Schema.Array(TeamOptionSchema),
@@ -61,118 +166,179 @@ export const AppShellProps = Schema.Struct({
   userName: Schema.optionalKey(Schema.String),
   userEmail: Schema.optionalKey(Schema.String),
   activeNav: AppNavIdSchema,
-  searchQuery: Schema.optionalKey(Schema.String),
 })
 
 export const AppShellMessage = UiSchema.TaggedEnum({
   ClickedToggleMenu: {},
   ClickedToggleCollapsed: {},
+  CompletedLoadSidebarCollapsed: { collapsed: Schema.Boolean },
   ClickedNav: { nav: AppNavIdSchema },
   ClickedCloseMenu: {},
+  PressedEscape: {},
   RequestedTeamChange: { teamId: Schema.String },
   RequestedSignOut: {},
-  RequestedQueryChange: { query: Schema.String },
 })
 
 export type AppShellMessage = typeof AppShellMessage.Type
 
+// --- collapsed-sidebar preference ---------------------------------------------
+
+const COLLAPSED_KEY = "ferrit/sidebarCollapsed"
+
+/** Reads the saved collapsed state; a missing or unreadable value means expanded. */
+export class LoadSidebarCollapsed extends Command.Service<LoadSidebarCollapsed>()("AppShell/LoadSidebarCollapsed", {
+  success: AppShellMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const kv = yield* KeyValueStore.KeyValueStore
+    return () =>
+      kv.get(COLLAPSED_KEY).pipe(
+        Effect.map((value) => AppShellMessage.CompletedLoadSidebarCollapsed({ collapsed: value === "true" })),
+        Effect.orElseSucceed(() => AppShellMessage.CompletedLoadSidebarCollapsed({ collapsed: false })),
+      )
+  }))
+}
+
+/** Saves the collapsed state; a failed write is ignored. */
+export class SaveSidebarCollapsed extends Command.Service<SaveSidebarCollapsed>()("AppShell/SaveSidebarCollapsed", {
+  args: { collapsed: Schema.Boolean },
+}) {
+  static readonly layer = this.toLayer(Effect.gen(function*() {
+    const kv = yield* KeyValueStore.KeyValueStore
+    return ({ collapsed }) => kv.set(COLLAPSED_KEY, String(collapsed)).pipe(Effect.ignore)
+  }))
+}
+
+// --- component ----------------------------------------------------------------
+
 export const AppShell = Html.component({
   name: "AppShell",
   props: AppShellProps,
-  model: Schema.Struct({ menuOpen: Schema.Boolean, collapsed: Schema.Boolean }),
+  // `animate` turns transitions on at the first toggle, so restoring a saved
+  // collapsed state on load doesn't play the slide.
+  model: Schema.Struct({ menuOpen: Schema.Boolean, collapsed: Schema.Boolean, animate: Schema.Boolean }),
   message: AppShellMessage,
   events: UiSchema.TaggedEnum({
     RequestedTeamChange: { teamId: Schema.String },
     RequestedSignOut: {},
     RequestedNavChange: { nav: AppNavIdSchema },
-    RequestedQueryChange: { query: Schema.String },
   }),
   slots: ["content"],
 }).make({
-  init: () => ({ menuOpen: false, collapsed: false }),
+  init: ($) => $.set({ menuOpen: false, collapsed: false, animate: false }).run(LoadSidebarCollapsed.make()),
   update: {
-    ClickedToggleMenu: ($) => $.evolve({ menuOpen: !$.model.menuOpen }),
-    ClickedToggleCollapsed: ($) => $.evolve({ collapsed: !$.model.collapsed }),
+    ClickedToggleMenu: ($) => $.evolve({ menuOpen: !$.model.menuOpen, animate: true }),
+    ClickedToggleCollapsed: ($) => {
+      const collapsed = !$.model.collapsed
+      return $.evolve({ collapsed, animate: true }).run(SaveSidebarCollapsed.make({ collapsed }))
+    },
+    CompletedLoadSidebarCollapsed: ($, { collapsed }) => $.evolve({ collapsed }),
     ClickedNav: ($, { nav }) => $.evolve({ menuOpen: false }).emit(AppShellEmit.RequestedNavChange({ nav })),
     ClickedCloseMenu: ($) => $.evolve({ menuOpen: false }),
+    PressedEscape: ($) => $.evolve({ menuOpen: false }),
     RequestedTeamChange: ($, { teamId }) => $.emit(AppShellEmit.RequestedTeamChange({ teamId })),
-    RequestedSignOut: ($) => $.emit(AppShellEmit.RequestedSignOut()),
-    RequestedQueryChange: ($, { query }) => $.emit(AppShellEmit.RequestedQueryChange({ query })),
+    RequestedSignOut: ($) => $.evolve({ menuOpen: false }).emit(AppShellEmit.RequestedSignOut()),
   },
+  subscriptions: ({ model }) =>
+    model.menuOpen
+      ? [HtmlSubscription.shortcuts([{ key: "Escape", message: AppShellMessage.PressedEscape(), whileTyping: true }])]
+      : [],
   view: (h, model) => {
-    const { teams, currentTeamId, userName, userEmail, activeNav, searchQuery } = h.props
-    const menuOpen = model.menuOpen
-    const collapsed = model.collapsed
-    const rail = collapsed && !menuOpen
+    const { teams, currentTeamId, userName, userEmail, activeNav } = h.props
+    const { menuOpen, collapsed, animate } = model
+    const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar"
+    const text = sx(h.span, styles.fadeText, animate && styles.animated, collapsed && styles.fadeTextHidden)
 
-    return sx(h.div, styles.root).children(
-      menuOpen
-        ? sx(h.button.attr("type", "button").attr("aria-label", "Close menu").on("click", AppShellMessage.ClickedCloseMenu()), styles.backdrop)
-        : null,
-      sx(h.aside.attr("aria-label", "Sidebar").attr("data-collapsed", collapsed ? "true" : "false"), styles.sidebar, rail && styles.rail, menuOpen && styles.drawerOpen).children(
-        sx(h.div, styles.brand, rail && styles.brandCenter).children(
-          sx(h.div, styles.logo).children(Icon(h, { name: "Activity", size: 16 })),
-          rail ? null : sx(h.span, styles.brandName).children("Ferrit"),
+    const logo = sx(h.div, styles.logo).children(Icon(h, { name: "Activity", size: 16 }))
+
+    const sidebar = sx(
+      h.aside.attr("id", "sidebar").attr("aria-label", "Sidebar").attr("data-collapsed", collapsed ? "true" : "false"),
+      styles.sidebar,
+      animate && styles.animated,
+      collapsed && styles.sidebarCollapsed,
+      menuOpen && styles.sidebarOpen,
+    ).children(
+      sx(
+        h.button.attr("type", "button").attr("aria-label", toggleLabel).attr("title", toggleLabel)
+          .attr("aria-expanded", collapsed ? "false" : "true").attr("aria-controls", "sidebar")
+          .on("click", AppShellMessage.ClickedToggleCollapsed()),
+        styles.handle,
+      ).children(
+        sx(h.span, styles.handleIcon, animate && styles.handleIconAnimated, collapsed && styles.handleIconCollapsed)
+          .children(Icon(h, { name: "ChevronsLeft", size: 14 })),
+      ),
+      sx(h.div, styles.inner).children(
+        sx(h.div, styles.brand).children(
+          logo,
+          sx(h.span, styles.brandName, styles.fadeText, animate && styles.animated, collapsed && styles.fadeTextHidden).children("Ferrit"),
+          sx(h.span, styles.brandTag, animate && styles.animated, collapsed && styles.fadeTextHidden).children("Uptime"),
           sx(
-            h.button.attr("type", "button")
-              .attr("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar")
-              .attr("title", collapsed ? "Expand sidebar" : "Collapse sidebar")
-              .on("click", AppShellMessage.ClickedToggleCollapsed()),
-            styles.collapseToggle,
-          ).children(Icon(h, { name: collapsed ? "ChevronsRight" : "ChevronsLeft", size: 16 })),
+            h.button.attr("type", "button").attr("aria-label", "Close menu").on("click", AppShellMessage.ClickedCloseMenu()),
+            styles.iconButton,
+            styles.closeButton,
+          ).children(Icon(h, { name: "X", size: 18 })),
         ),
         sx(h.nav.attr("aria-label", "Primary"), styles.nav).children(
-          rail ? null : sx(h.p, styles.navLabel).children("Menu"),
-          ...NAV_ITEMS.map(({ id, label, icon }) =>
-            sx(
-              h.button.attr("type", "button").attr("data-nav", id).attr("aria-label", label).attr("title", label)
-                .attr("aria-current", activeNav === id ? "page" : undefined)
-                .on("click", AppShellMessage.ClickedNav({ nav: id })),
-              styles.navItem,
-              rail && styles.navItemCenter,
-              activeNav === id && styles.navItemActive,
-            ).children(Icon(h, { name: icon, size: 16 }), rail ? null : label)
+          ...NAV_GROUPS.map((group) =>
+            sx(h.div.key(group.label), styles.group).children(
+              sx(h.p, styles.groupLabel, animate && styles.animated, collapsed && styles.fadeTextHidden).children(group.label),
+              ...group.items.map(({ id, label, icon }) =>
+                sx(
+                  h.button.key(id).attr("type", "button").attr("data-nav", id).attr("aria-label", label).attr("title", label)
+                    .attr("aria-current", activeNav === id ? "page" : undefined)
+                    .on("click", AppShellMessage.ClickedNav({ nav: id })),
+                  styles.navItem,
+                  activeNav === id && styles.navItemActive,
+                ).children(sx(h.span, styles.navIcon).children(Icon(h, { name: icon, size: 16 })), text.children(label))
+              ),
+            )
           ),
         ),
-        sx(h.div, styles.sideFooter, rail && styles.sideFooterCenter).children(
-          rail ? null : TeamSwitcher(h, {
-            props: { teams, currentTeamId },
-            onEmit: { RequestedTeamChange: ({ teamId }) => AppShellMessage.RequestedTeamChange({ teamId }) },
-          }),
-          userName !== undefined && !rail
-            ? sx(h.div, styles.userBlock).children(
-              sx(h.p, styles.userName).children(userName),
-              userEmail !== undefined ? sx(h.p, styles.userEmail).children(userEmail) : null,
+        sx(h.div, styles.footer).children(
+          sx(h.div.attr("aria-hidden", collapsed ? "true" : undefined), styles.collapsible, animate && styles.animated, collapsed && styles.collapsibleHidden).children(
+            sx(h.div, styles.collapsibleInner).children(
+              TeamSwitcher(h, {
+                props: { teams, currentTeamId },
+                onEmit: { RequestedTeamChange: ({ teamId }) => AppShellMessage.RequestedTeamChange({ teamId }) },
+              }),
+            ),
+          ),
+          userName !== undefined || userEmail !== undefined
+            ? sx(h.div.attr("title", userName ?? userEmail), styles.user).children(
+              sx(h.span.attr("aria-hidden", "true"), styles.avatar).children(initials(userName, userEmail)),
+              sx(h.div, styles.userText, styles.fadeText, animate && styles.animated, collapsed && styles.fadeTextHidden).children(
+                sx(h.div, styles.userName).children(userName ?? userEmail),
+                userName !== undefined && userEmail !== undefined ? sx(h.div, styles.userEmail).children(userEmail) : null,
+              ),
             )
             : null,
           userName !== undefined
             ? sx(
               h.button.attr("type", "button").attr("aria-label", "Sign out").attr("title", "Sign out")
                 .on("click", AppShellMessage.RequestedSignOut()),
-              styles.signOut,
-              rail && styles.signOutCenter,
-            ).children(Icon(h, { name: "LogOut", size: 16 }), rail ? null : "Sign out")
+              styles.navItem,
+            ).children(sx(h.span, styles.navIcon).children(Icon(h, { name: "LogOut", size: 16 })), text.children("Sign out"))
             : null,
         ),
       ),
-      sx(h.div, styles.column).children(
-        sx(h.header, styles.header).children(
-          sx(h.div, styles.headerInner).children(
-            sx(
-              h.button.attr("type", "button")
-                .attr("aria-label", menuOpen ? "Close menu" : "Open menu")
-                .attr("aria-expanded", menuOpen ? "true" : "false")
-                .on("click", AppShellMessage.ClickedToggleMenu()),
-              styles.menuButton,
-            ).children(Icon(h, { name: menuOpen ? "X" : "Menu", size: 18 })),
-            sx(
-              h.input.attr("type", "search").attr("aria-label", "Search monitors").attr("placeholder", "Search monitors…")
-                .value(searchQuery ?? "")
-                .on("input", (payload) => AppShellMessage.RequestedQueryChange({ query: payload.value })),
-              fieldStyles.input,
-              styles.search,
-            ),
-          ),
+    )
+
+    return sx(h.div, styles.root).children(
+      sidebar,
+      menuOpen
+        ? sx(h.button.attr("type", "button").attr("aria-label", "Close menu").attr("tabindex", "-1").on("click", AppShellMessage.ClickedCloseMenu()), styles.backdrop)
+        : null,
+      sx(h.div, styles.main, animate && styles.animated, collapsed && styles.mainCollapsed).children(
+        sx(h.header, styles.topbar).children(
+          sx(
+            h.button.attr("type", "button")
+              .attr("aria-label", menuOpen ? "Close menu" : "Open menu")
+              .attr("aria-expanded", menuOpen ? "true" : "false")
+              .attr("aria-controls", "sidebar")
+              .on("click", AppShellMessage.ClickedToggleMenu()),
+            styles.iconButton,
+          ).children(Icon(h, { name: "Menu", size: 18 })),
+          sx(h.div, styles.topbarBrand).children(sx(h.div, styles.logo, styles.topbarLogo).children(Icon(h, { name: "Activity", size: 14 })), "Ferrit"),
         ),
         sx(h.main, styles.content).children(h.slots?.content),
       ),
@@ -185,7 +351,6 @@ const AppShellEmit = UiSchema.TaggedEnum({
   RequestedTeamChange: { teamId: Schema.String },
   RequestedSignOut: {},
   RequestedNavChange: { nav: AppNavIdSchema },
-  RequestedQueryChange: { query: Schema.String },
 })
 
 export type { TeamOption }

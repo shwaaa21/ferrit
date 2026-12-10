@@ -2,11 +2,13 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Cause } from "effect"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
 import * as stylex from "@stylexjs/stylex"
 import { sx } from "./sx.ts"
 import { tokens } from "./tokens.stylex.ts"
-import { AppShell, type AppNavId } from "./components/AppShell.ts"
+import { AppShell, LoadSidebarCollapsed, SaveSidebarCollapsed, navLabel, navSection, type AppNavId } from "./components/AppShell.ts"
+import { PageHeader, SearchBox } from "./components/PageHeader.ts"
 import { AuthPage } from "./components/AuthPage.ts"
 import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
@@ -160,16 +162,28 @@ export const AppNoDeps = Html.component({
         ...(session.userName !== undefined ? { userName: session.userName } : {}),
         ...(session.userEmail !== undefined ? { userEmail: session.userEmail } : {}),
         activeNav: model.nav,
-        searchQuery: model.query,
       },
       onEmit: {
         RequestedTeamChange: ({ teamId }) => AppMessage.RequestedTeamChange({ teamId }),
         RequestedSignOut: () => AppMessage.RequestedSignOut(),
         RequestedNavChange: ({ nav }) => AppMessage.RequestedNavChange({ nav }),
-        RequestedQueryChange: ({ query }) => AppMessage.RequestedQueryChange({ query }),
       },
       slots: {
         content: [
+          PageHeader(h, {
+            section: navSection(model.nav),
+            title: navLabel(model.nav),
+            ...(showMonitors
+              ? {
+                actions: [SearchBox(h, {
+                  label: "Search monitors",
+                  placeholder: "Search monitors…",
+                  value: model.query,
+                  onInput: (query) => AppMessage.RequestedQueryChange({ query }),
+                })],
+              }
+              : {}),
+          }),
           showMonitors
             ? h.section.children(
               Dashboard(h, {
@@ -243,4 +257,9 @@ const errorMessage = (result: AsyncResult.AsyncResult<unknown, unknown>): string
 
 const teamsError = (result: AsyncResult.AsyncResult<unknown, unknown>): string | undefined => errorMessage(result)
 
-export const App = Component.provide(AppNoDeps, [SignOut.layer, Monitors.layer, Teams.layer, Session.layer, TeamChecks.layer])
+// The collapsed-sidebar preference lives in localStorage.
+const SidebarPrefsLayer = Layer.mergeAll(LoadSidebarCollapsed.layer, SaveSidebarCollapsed.layer).pipe(
+  Layer.provide(KeyValueStore.layerStorage(() => localStorage)),
+)
+
+export const App = Component.provide(AppNoDeps, [SignOut.layer, Monitors.layer, Teams.layer, Session.layer, TeamChecks.layer, SidebarPrefsLayer])

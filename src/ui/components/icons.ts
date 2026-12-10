@@ -21,6 +21,13 @@ export const ICONS = {
     { tag: "path", attrs: { d: "m6 17 5-5-5-5" } },
     { tag: "path", attrs: { d: "m13 17 5-5-5-5" } },
   ],
+  ChevronRight: [
+    { tag: "path", attrs: { d: "m9 18 6-6-6-6" } },
+  ],
+  Search: [
+    { tag: "path", attrs: { d: "m21 21-4.34-4.34" } },
+    { tag: "circle", attrs: { cx: "11", cy: "11", r: "8" } },
+  ],
   LayoutDashboard: [
     { tag: "rect", attrs: { width: "7", height: "9", x: "3", y: "3", rx: "1" } },
     { tag: "rect", attrs: { width: "7", height: "5", x: "14", y: "3", rx: "1" } },
