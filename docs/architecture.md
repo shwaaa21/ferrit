@@ -586,15 +586,17 @@ Overall lock-in: **low**. App code runs on any Node/Worker that provides `fetch`
 
 ```bash
 pnpm install
-cp .env.example .env        # fill DATABASE_URL, BETTER_AUTH_SECRET, etc.
-docker compose up -d db     # postgres:16
-pnpm db:migrate             # run migrations locally
-pnpm dev                    # vite + api (concurrently)
-# api at http://localhost:3000  ui at http://localhost:5173  (proxy /api)
-pnpm cron:dev               # optional: ticker loop for checks
+cp .env.example .env        # local defaults matching docker-compose.yml
+pnpm db:up                  # postgres:16-alpine on :5433, dev db + ferrit_test
+pnpm db:migrate             # Drizzle migrations (./drizzle) on both databases
+pnpm dev:api                # api on :3000; runs the checker ticker (TICKER_ENABLED)
+pnpm dev                    # ui on :5173, proxies /api to :3000
 pnpm test                   # unit tests (no Docker needed)
-pnpm test:integration       # needs Docker DB
+pnpm test:integration       # Postgres + HTTP/BetterAuth tests on TEST_DATABASE_URL
 ```
+
+Local Postgres has no TLS, so local URLs carry `sslmode=disable`; any other
+URL connects with TLS (RDS), see `poolConfig` in `adapters/persistence/drizzle/Db.ts`.
 
 `ConfigProvider` layers: `Layer.unwrapEffect(Effect.gen { isDev: process.env.NODE_ENV })`.
 

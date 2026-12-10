@@ -188,5 +188,5 @@ describe("Postgres repositories", () => {
 })
 
 beforeAll(() => {
-  expect(DATABASE_URL).toContain("postgresql")
+  expect(DATABASE_URL).toMatch(/^postgres(ql)?:\/\//)
 })

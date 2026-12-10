@@ -18,13 +18,32 @@ Uptime monitoring app. Frontend is **Effect UI** (`@effect/ui`, Elm-architecture
 snapshots (`@effect/ui`, `@effect/ui-kit`, `@effect/ui-devtools`) are pinned to
 one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
 
+## Local setup
+
+Needs Node 22.18+ (TypeScript runs on Node directly), pnpm, and Docker for Postgres.
+
+```sh
+pnpm install
+cp .env.example .env   # local defaults that match docker-compose.yml
+pnpm db:up             # Postgres 16 on localhost:5433 (dev db `ferrit`, test db `ferrit_test`)
+pnpm db:migrate        # apply Drizzle migrations to both databases
+pnpm dev:api           # API on :3000, with the background checker
+pnpm dev               # UI on http://localhost:5173 (proxies /api to :3000)
+```
+
+Sign up in the UI with any email: accounts live only in the local database.
+`pnpm db:reset` wipes the data volume; run `pnpm db:migrate` again afterwards.
+
 ## Scripts
 
 - `pnpm dev` — Vite dev server (`/api` proxied to `pnpm dev:api`).
-- `pnpm dev:api` — API dev server.
+- `pnpm dev:api` — API dev server (reads `.env`).
 - `pnpm build` — `tsc -b && vite build`.
-- `pnpm test` / `pnpm vitest run src` — unit tests (vitest + Effect UI `Story`/`HtmlServer`).
+- `pnpm test` — unit tests in `src/` (vitest + Effect UI `Story`/`HtmlServer`); no database needed.
+- `pnpm test:integration` — Postgres repositories and the HTTP API with BetterAuth, against `TEST_DATABASE_URL` (needs `pnpm db:up` + `pnpm db:migrate`).
 - `pnpm lint` — Oxlint.
+- `pnpm db:up` / `db:down` / `db:reset` / `db:psql` — manage the local Postgres container.
+- `pnpm db:migrate` — apply migrations (`--dev` or `--test` for one database). After changing `src/adapters/persistence/drizzle/schema.ts`, create a migration with `pnpm exec drizzle-kit generate`.
 
 ## Expanding the Oxlint configuration
 

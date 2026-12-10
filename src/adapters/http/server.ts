@@ -176,15 +176,16 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       return { status: "passthrough" as const, webResponse }
     }
 
+    // Public: load balancers and container health checks call it with no session.
+    if (method === "GET" && url.pathname === "/api/health") {
+      return { status: 200, payload: { ok: true } }
+    }
+
     const me = yield* requireUser(req)
     const body = yield* Effect.promise(() => readJsonBody(req))
 
     if (typeof body === "object" && body !== null && "__invalidJson" in body) {
       return { status: 400, payload: { tag: "ValidationError", message: "Invalid JSON body" } }
-    }
-
-    if (method === "GET" && url.pathname === "/api/health") {
-      return { status: 200, payload: { ok: true } }
     }
 
     if (method === "GET" && url.pathname === "/api/teams") {

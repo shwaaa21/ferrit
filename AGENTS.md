@@ -58,7 +58,7 @@ Route handlers translate transport input → application commands and typed erro
 
 ## Package manager
 
-**pnpm** only. `pnpm install`; `pnpm build`/`test`/`lint`/`dev`. `pnpm-lock.yaml` + `pnpm-workspace.yaml` (`allowBuilds`). No npm/bun/deno lockfiles.
+**pnpm** only. `pnpm install`; `pnpm build`/`test`/`lint`/`dev`. Local Postgres via Docker: `pnpm db:up` + `pnpm db:migrate`; DB tests via `pnpm test:integration` (uses `TEST_DATABASE_URL`, never the dev database). See README → Local setup. `pnpm-lock.yaml` + `pnpm-workspace.yaml` (`allowBuilds`). No npm/bun/deno lockfiles.
 
 ## References
 

@@ -1,0 +1,26 @@
+# Local Postgres for development and integration tests.
+#   pnpm db:up       start it (waits until healthy)
+#   pnpm db:migrate  apply Drizzle migrations to the dev and test databases
+#   pnpm db:down     stop it (data stays in the volume; db:reset wipes it)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ferrit
+      POSTGRES_PASSWORD: ferrit
+      POSTGRES_DB: ferrit
+    ports:
+      # 5433 on the host so an existing local Postgres on 5432 doesn't clash.
+      - "${FERRIT_DB_PORT:-5433}:5432"
+    volumes:
+      - ferrit-db:/var/lib/postgresql/data
+      # Creates the separate `ferrit_test` database on first start.
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ferrit -d ferrit"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  ferrit-db:

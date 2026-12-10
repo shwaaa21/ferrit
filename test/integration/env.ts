@@ -12,6 +12,12 @@ export const loadTestEnv = (): void => {
       process.env[match[1]] = match[2].replace(/^"|"$/g, "")
     }
   }
+  // Integration tests run against the separate test database when one is
+  // configured (see .env.example), so they never write to dev data.
+  const testUrl = process.env["TEST_DATABASE_URL"]
+  if (testUrl !== undefined && testUrl.length > 0) {
+    process.env["DATABASE_URL"] = testUrl
+  }
 }
 
 export const requireTestEnv = (name: string): string => {

@@ -54,6 +54,14 @@ const requireSession = (signup: SignUp): Session => {
   return signup.session as Session
 }
 
+describe("Health", () => {
+  it("answers without a session", async () => {
+    const res = await fetch(`${server.baseUrl}/api/health`)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+  })
+})
+
 describe("BetterAuth cookie sessions", () => {
   it("signs up, sets a session cookie, and bootstraps a personal team", async () => {
     const signup = await signUp("ba-a")

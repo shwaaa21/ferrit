@@ -10,7 +10,13 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "prepare": "effect-tsgo patch --typescript --oxlint",
-    "test": "vitest run src"
+    "test": "vitest run src",
+    "test:integration": "vitest run test/integration",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait db",
+    "db:migrate": "node scripts/db-migrate.ts",
+    "db:psql": "docker compose exec db psql -U ferrit ferrit"
   },
   "dependencies": {
     "@effect/platform-node": "4.1.7",
