@@ -3,63 +3,71 @@
    theme styling lives in StyleX (`src/ui/tokens.stylex.ts` + colocated
    `stylex.create` calls). */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  border-color: hsl(240 6% 90%);
-}
-
-@media (prefers-color-scheme: dark) {
+/* StyleX puts its rules in cascade layers (priority1 lowest), and unlayered
+   CSS beats every layer whatever its specificity: unlayered, `* {
+   border-color }` here overrode every StyleX border colour (tab underlines,
+   invalid fields). So the reset sits in StyleX's own lowest layer, where
+   any StyleX class outranks `*` by specificity, whatever order the
+   stylesheets load in. */
+@layer priority1 {
   *,
   *::before,
   *::after {
-    border-color: hsl(240 4% 16%);
+    box-sizing: border-box;
+    border-color: hsl(240 6% 90%);
   }
-}
 
-html {
-  color-scheme: light dark;
-}
+  @media (prefers-color-scheme: dark) {
+    *,
+    *::before,
+    *::after {
+      border-color: hsl(240 4% 16%);
+    }
+  }
 
-body {
-  margin: 0;
-  background: hsl(0 0% 98%);
-  color: hsl(240 6% 10%);
-  font-family: "Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+  html {
+    color-scheme: light dark;
+  }
 
-@media (prefers-color-scheme: dark) {
   body {
-    background: hsl(240 10% 4%);
-    color: hsl(0 0% 98%);
+    margin: 0;
+    background: hsl(0 0% 98%);
+    color: hsl(240 6% 10%);
+    font-family: "Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-}
 
-#root {
-  min-height: 100svh;
-}
+  @media (prefers-color-scheme: dark) {
+    body {
+      background: hsl(240 10% 4%);
+      color: hsl(0 0% 98%);
+    }
+  }
 
-/* Headings wrap to balanced lines; paragraphs avoid a lone last word. */
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
+  #root {
+    min-height: 100svh;
+  }
 
-p,
-li {
-  text-wrap: pretty;
-}
+  /* Headings wrap to balanced lines; paragraphs avoid a lone last word. */
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 
-/* Windows high contrast and other forced-colour modes drop backgrounds and
-   box-shadows, which is how the sidebar marks the current page. Underline
-   it there instead. */
-@media (forced-colors: active) {
-  nav a[aria-current="page"] {
-    text-decoration: underline;
-    text-underline-offset: 4px;
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  /* Windows high contrast and other forced-colour modes drop backgrounds and
+     box-shadows, which is how the sidebar marks the current page. Underline
+     it there instead. */
+  @media (forced-colors: active) {
+    nav a[aria-current="page"] {
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
   }
 }

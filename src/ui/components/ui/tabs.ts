@@ -35,7 +35,9 @@ const styles = stylex.create({
     paddingLeft: 12,
     paddingRight: 12,
     marginBottom: -1,
-    borderBottomWidth: 2,
+    // Every tab has the underline's width (transparent when not selected), so
+    // selecting one changes only its colour, never the row's layout.
+    borderBottomWidth: 3,
     borderBottomStyle: "solid",
     borderBottomColor: "transparent",
     fontSize: "0.875rem",
@@ -65,6 +67,7 @@ const styles = stylex.create({
     textAlign: "center",
     fontVariantNumeric: "tabular-nums",
   },
+  badgeActive: { backgroundColor: tokens.accentSolid, color: tokens.accentFg },
 })
 
 export const PageTabs = <M>(h: Html.H<M>, options: {
@@ -79,6 +82,6 @@ export const PageTabs = <M>(h: Html.H<M>, options: {
         h.a.key(tab.id).attr("href", tab.href).attr("data-tab", tab.id).attr("aria-current", tab.id === options.active ? "page" : undefined),
         styles.tab,
         tab.id === options.active && styles.active,
-      ).children(tab.label, tab.badge === undefined ? null : sx(h.span, styles.badge).children(tab.badge))
+      ).children(tab.label, tab.badge === undefined ? null : sx(h.span, styles.badge, tab.id === options.active && styles.badgeActive).children(tab.badge))
     ),
   )
