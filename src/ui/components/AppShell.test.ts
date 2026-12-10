@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest"
 import { Component } from "@effect/ui"
+import { HtmlCommand } from "@effect/ui/html"
 import { Story } from "@effect/ui/testing"
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
@@ -102,13 +103,15 @@ describe("AppShell collapse", () => {
       s.resolve(SaveSidebarCollapsed, Component.noop)
     }))
 
-  story("Escape closes the mobile drawer", () =>
+  story("Escape closes the mobile drawer, moving focus in and back out", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(AppShell, props)
       s.resolve(LoadSidebarCollapsed, AppShellMessage.CompletedLoadSidebarCollapsed({ collapsed: false }))
       s.send(AppShellMessage.ClickedToggleMenu())
       assert.isTrue(s.model.menuOpen)
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.send(AppShellMessage.PressedEscape())
       assert.isFalse(s.model.menuOpen)
+      s.resolve(HtmlCommand.Focus, { found: true })
     }))
 })

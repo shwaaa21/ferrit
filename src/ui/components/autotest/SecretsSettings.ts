@@ -70,15 +70,15 @@ export class DeleteSecret extends Command.Service<DeleteSecret>()("secrets/Delet
 const styles = stylex.create({
   list: { margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column" },
   row: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: tokens.border },
-  name: { fontFamily: tokens.fontMono, fontSize: 13, color: tokens.fg },
-  meta: { fontSize: 12, color: tokens.fgMuted },
+  name: { fontFamily: tokens.fontMono, fontSize: "0.8125rem", color: tokens.fg },
+  meta: { fontSize: "0.75rem", color: tokens.fgMuted },
   rowActions: { display: "flex", alignItems: "center", gap: 8 },
-  confirm: { fontSize: 13, color: tokens.statusDown },
+  confirm: { fontSize: "0.8125rem", color: tokens.dangerText },
   form: { display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginTop: 16 },
   field: { minWidth: 220 },
-  muted: { margin: 0, fontSize: 14, color: tokens.fgMuted },
-  code: { fontFamily: tokens.fontMono, fontSize: 13 },
-  saved: { margin: 0, fontSize: 13, color: tokens.statusUp },
+  muted: { margin: 0, fontSize: "0.875rem", color: tokens.fgMuted },
+  code: { fontFamily: tokens.fontMono, fontSize: "0.8125rem" },
+  saved: { margin: 0, fontSize: "0.8125rem", color: tokens.successText },
 })
 
 export const SecretsSettingsNoDeps = Html.component({

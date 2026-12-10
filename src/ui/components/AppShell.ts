@@ -1,5 +1,5 @@
 import { Command, UiSchema } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import * as stylex from "@stylexjs/stylex"
@@ -74,10 +74,18 @@ const styles = stylex.create({
     backgroundColor: tokens.bg,
     borderRightWidth: 1, borderRightStyle: "solid", borderRightColor: tokens.border,
     transform: { default: "none", [NARROW]: "translateX(-100%)" },
+    // Off screen on a phone, so out of the tab order and the accessibility tree too.
+    visibility: { default: "visible", [NARROW]: "hidden" },
     boxShadow: { default: null, [NARROW]: tokens.shadowMd },
   },
   sidebarCollapsed: { width: { default: COLLAPSED, [NARROW]: EXPANDED } },
-  sidebarOpen: { transform: "none" },
+  // Opening shows the drawer at once (no visibility transition), so focus can
+  // move into it straight away; closing keeps it visible until the slide ends.
+  // Only the drawer itself transitions visibility: closing keeps it visible
+  // until the slide ends. Opening (sidebarOpen, applied after this) shows it at
+  // once, so focus can move into it straight away.
+  sidebarAnimated: { transitionProperty: "width, transform, opacity, visibility" },
+  sidebarOpen: { transform: "none", visibility: "visible", transitionProperty: "width, transform, opacity" },
   animated: {
     transitionProperty: "width, transform, margin-left, opacity, grid-template-rows",
     transitionDuration: { default: DURATION, "@media (prefers-reduced-motion: reduce)": "0ms" },
@@ -87,7 +95,7 @@ const styles = stylex.create({
 
   brand: { display: "flex", alignItems: "center", gap: 10, height: 44, paddingLeft: 6, marginBottom: 12, flexShrink: 0 },
   logo: { display: "flex", alignItems: "center", justifyContent: "center", height: 32, width: 32, flexShrink: 0, borderRadius: tokens.radiusSm, backgroundColor: tokens.accent, color: tokens.accentFg },
-  brandName: { fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em", whiteSpace: "nowrap" },
+  brandName: { fontSize: "0.9375rem", fontWeight: 700, letterSpacing: "-0.01em", whiteSpace: "nowrap" },
   closeButton: { display: { default: "none", [NARROW]: "inline-flex" } },
 
   // Text that slides out of view with the edge, rather than snapping away.
@@ -96,17 +104,18 @@ const styles = stylex.create({
 
   nav: { display: "flex", flexDirection: "column", gap: 16, flexGrow: 1 },
   group: { display: "flex", flexDirection: "column", gap: 2 },
-  groupLabel: { margin: 0, height: 24, display: "flex", alignItems: "center", paddingLeft: 14, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: tokens.fgMuted, whiteSpace: "nowrap" },
+  groupLabel: { margin: 0, height: 24, display: "flex", alignItems: "center", paddingLeft: 14, fontSize: "0.6875rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: tokens.fgMuted, whiteSpace: "nowrap" },
   navItem: {
-    display: "flex", alignItems: "center", gap: 12, width: "100%", height: 36,
+    display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 36,
     borderWidth: 0, borderRadius: tokens.radiusSm, paddingLeft: 14, paddingRight: 14,
-    fontSize: 14, fontWeight: 500, fontFamily: tokens.fontSans, textAlign: "left", whiteSpace: "nowrap",
+    fontSize: "0.875rem", fontWeight: 500, fontFamily: tokens.fontSans, textAlign: "left", whiteSpace: "nowrap",
     backgroundColor: { default: "transparent", ":hover": tokens.bgSubtle },
     color: { default: tokens.fgMuted, ":hover": tokens.fg },
     cursor: "pointer",
     textDecoration: "none",
-    outlineStyle: "none",
-    boxShadow: { default: null, ":focus-visible": `0 0 0 2px ${tokens.accent}` },
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    outlineColor: tokens.accent,
   },
   navItemActive: { backgroundColor: tokens.bgSubtle, color: tokens.fg, fontWeight: 600 },
   navIcon: { display: "flex", flexShrink: 0 },
@@ -114,13 +123,13 @@ const styles = stylex.create({
   footer: { display: "flex", flexDirection: "column", gap: 8, marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: tokens.border },
   // grid-template-rows 1fr → 0fr animates the switcher's height down to nothing.
   collapsible: { display: "grid", gridTemplateRows: "1fr", opacity: 1 },
-  collapsibleHidden: { gridTemplateRows: { default: "0fr", [NARROW]: "1fr" }, opacity: { default: 0, [NARROW]: 1 }, pointerEvents: { default: "none", [NARROW]: "auto" } },
+  collapsibleHidden: { gridTemplateRows: { default: "0fr", [NARROW]: "1fr" }, opacity: { default: 0, [NARROW]: 1 }, visibility: { default: "hidden", [NARROW]: "visible" } },
   collapsibleInner: { minHeight: 0, overflow: "hidden", paddingBottom: 4 },
   user: { display: "flex", alignItems: "center", gap: 10, paddingLeft: 6, minHeight: 44 },
-  avatar: { display: "grid", placeItems: "center", width: 32, height: 32, flexShrink: 0, borderRadius: 999, backgroundColor: tokens.bgSubtle, color: tokens.fg, fontSize: 12, fontWeight: 700 },
+  avatar: { display: "grid", placeItems: "center", width: 32, height: 32, flexShrink: 0, borderRadius: 999, backgroundColor: tokens.bgSubtle, color: tokens.fg, fontSize: "0.75rem", fontWeight: 700 },
   userText: { minWidth: 0, lineHeight: 1.3 },
-  userName: { fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" },
-  userEmail: { fontSize: 12, color: tokens.fgMuted, overflow: "hidden", textOverflow: "ellipsis" },
+  userName: { fontSize: "0.875rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" },
+  userEmail: { fontSize: "0.75rem", color: tokens.fgMuted, overflow: "hidden", textOverflow: "ellipsis" },
 
   // A round handle on the sidebar's edge; its chevron turns over when collapsed.
   handle: {
@@ -131,7 +140,10 @@ const styles = stylex.create({
     backgroundColor: tokens.bg, boxShadow: tokens.shadowSm,
     color: { default: tokens.fgMuted, ":hover": tokens.fg },
     cursor: "pointer",
-    outlineStyle: "none",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    outlineColor: tokens.accent,
+    outlineOffset: 2,
   },
   handleIcon: { display: "flex", transform: "rotate(0deg)" },
   handleIconCollapsed: { transform: "rotate(180deg)" },
@@ -147,6 +159,9 @@ const styles = stylex.create({
     backgroundColor: { default: "transparent", ":hover": tokens.bgSubtle },
     color: { default: tokens.fgMuted, ":hover": tokens.fg },
     cursor: "pointer",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    outlineColor: tokens.accent,
   },
   backdrop: {
     display: { default: "none", [NARROW]: "block" },
@@ -162,7 +177,7 @@ const styles = stylex.create({
     position: "sticky", top: 0, zIndex: 30, alignItems: "center", gap: 8, height: 56, paddingLeft: 12, paddingRight: 12,
     backgroundColor: tokens.bg, borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: tokens.border,
   },
-  topbarBrand: { display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 700 },
+  topbarBrand: { display: "flex", alignItems: "center", gap: 8, fontSize: "0.9375rem", fontWeight: 700 },
   topbarLogo: { height: 28, width: 28 },
   content: {
     marginLeft: "auto", marginRight: "auto", width: "100%", maxWidth: tokens.maxWidth,
@@ -225,6 +240,10 @@ export class SaveSidebarCollapsed extends Command.Service<SaveSidebarCollapsed>(
 
 // --- component ----------------------------------------------------------------
 
+const CloseMenuButton = Html.ref("CloseMenuButton", "button")
+const MenuButton = Html.ref("MenuButton", "button")
+const focusOn = (ref: typeof CloseMenuButton) => HtmlCommand.focus(ref, () => undefined).pipe(Command.asNoop)
+
 export const AppShell = Html.component({
   name: "AppShell",
   props: AppShellProps,
@@ -240,7 +259,8 @@ export const AppShell = Html.component({
 }).make({
   init: ($) => $.set({ menuOpen: false, collapsed: false, animate: false }).run(LoadSidebarCollapsed.make()),
   update: {
-    ClickedToggleMenu: ($) => $.evolve({ menuOpen: !$.model.menuOpen, animate: true }),
+    ClickedToggleMenu: ($) =>
+      $.evolve({ menuOpen: !$.model.menuOpen, animate: true }).run(focusOn($.model.menuOpen ? MenuButton : CloseMenuButton)),
     ClickedToggleCollapsed: ($) => {
       const collapsed = !$.model.collapsed
       return $.evolve({ collapsed, animate: true }).run(SaveSidebarCollapsed.make({ collapsed }))
@@ -248,8 +268,8 @@ export const AppShell = Html.component({
     CompletedLoadSidebarCollapsed: ($, { collapsed }) => $.evolve({ collapsed }),
     // The link navigates through the Router; the shell only closes the drawer.
     ClickedNavLink: ($) => $.evolve({ menuOpen: false }),
-    ClickedCloseMenu: ($) => $.evolve({ menuOpen: false }),
-    PressedEscape: ($) => $.evolve({ menuOpen: false }),
+    ClickedCloseMenu: ($) => $.evolve({ menuOpen: false }).run(focusOn(MenuButton)),
+    PressedEscape: ($) => $.evolve({ menuOpen: false }).run(focusOn(MenuButton)),
     RequestedTeamChange: ($, { teamId }) => $.emit(AppShellEmit.RequestedTeamChange({ teamId })),
     RequestedSignOut: ($) => $.evolve({ menuOpen: false }).emit(AppShellEmit.RequestedSignOut()),
   },
@@ -266,9 +286,11 @@ export const AppShell = Html.component({
     const logo = sx(h.div, styles.logo).children(Icon(h, { name: "Activity", size: 16 }))
 
     const sidebar = sx(
-      h.aside.attr("id", "sidebar").attr("aria-label", "Sidebar").attr("data-collapsed", collapsed ? "true" : "false"),
+      h.aside.attr("id", "sidebar").attr("aria-label", menuOpen ? "Menu" : "Sidebar").attr("data-collapsed", collapsed ? "true" : "false")
+        .attr("role", menuOpen ? "dialog" : undefined).attr("aria-modal", menuOpen ? "true" : undefined),
       styles.sidebar,
       animate && styles.animated,
+      animate && styles.sidebarAnimated,
       collapsed && styles.sidebarCollapsed,
       menuOpen && styles.sidebarOpen,
     ).children(
@@ -286,7 +308,7 @@ export const AppShell = Html.component({
           logo,
           sx(h.span, styles.brandName, styles.fadeText, animate && styles.animated, collapsed && styles.fadeTextHidden).children("Ferrit"),
           sx(
-            h.button.attr("type", "button").attr("aria-label", "Close menu").on("click", AppShellMessage.ClickedCloseMenu()),
+            h.button.ref(CloseMenuButton).attr("type", "button").attr("aria-label", "Close menu").on("click", AppShellMessage.ClickedCloseMenu()),
             styles.iconButton,
             styles.closeButton,
           ).children(Icon(h, { name: "X", size: 18 })),
@@ -308,7 +330,7 @@ export const AppShell = Html.component({
           ),
         ),
         sx(h.div, styles.footer).children(
-          sx(h.div.attr("aria-hidden", collapsed ? "true" : undefined), styles.collapsible, animate && styles.animated, collapsed && styles.collapsibleHidden).children(
+          sx(h.div, styles.collapsible, animate && styles.animated, collapsed && styles.collapsibleHidden).children(
             sx(h.div, styles.collapsibleInner).children(
               TeamSwitcher(h, {
                 props: { teams, currentTeamId },
@@ -341,10 +363,10 @@ export const AppShell = Html.component({
       menuOpen
         ? sx(h.button.attr("type", "button").attr("aria-label", "Close menu").attr("tabindex", "-1").on("click", AppShellMessage.ClickedCloseMenu()), styles.backdrop)
         : null,
-      sx(h.div, styles.main, animate && styles.animated, collapsed && styles.mainCollapsed).children(
+      sx(h.div.attr("inert", menuOpen ? "" : undefined), styles.main, animate && styles.animated, collapsed && styles.mainCollapsed).children(
         sx(h.header, styles.topbar).children(
           sx(
-            h.button.attr("type", "button")
+            h.button.ref(MenuButton).attr("type", "button")
               .attr("aria-label", menuOpen ? "Close menu" : "Open menu")
               .attr("aria-expanded", menuOpen ? "true" : "false")
               .attr("aria-controls", "sidebar")

@@ -12,7 +12,7 @@ export type { TeamOption } from "../lib/teams.ts"
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: 6 },
   caption: {
-    fontSize: 12,
+    fontSize: "0.75rem",
     fontWeight: 500,
     color: tokens.fgMuted,
     paddingLeft: 12,

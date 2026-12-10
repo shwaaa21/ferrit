@@ -13,10 +13,10 @@ export interface UptimeSummaryProps {
 }
 
 const styles = stylex.create({
-  title: { fontSize: 14, fontWeight: 500 },
-  empty: { margin: 0, fontSize: 14, color: tokens.fgMuted },
-  pct: { fontSize: 24, fontWeight: 600, color: tokens.fg },
-  latency: { fontSize: 12, color: tokens.fgMuted },
+  title: { fontSize: "0.875rem", fontWeight: 500 },
+  empty: { margin: 0, fontSize: "0.875rem", color: tokens.fgMuted },
+  pct: { fontSize: "1.5rem", fontWeight: 600, color: tokens.fg },
+  latency: { fontSize: "0.75rem", color: tokens.fgMuted },
 })
 
 export const UptimeSummary = <M>(h: Html.H<M>, props: UptimeSummaryProps) => {

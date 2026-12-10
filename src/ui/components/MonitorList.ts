@@ -24,7 +24,7 @@ const styles = stylex.create({
     padding: 0,
     margin: -1,
     overflow: "hidden",
-    clip: "rect(0, 0, 0, 0)",
+    clipPath: "inset(50%)",
     whiteSpace: "nowrap",
     borderWidth: 0,
   },
@@ -32,7 +32,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: 12,
-    animationName: pulse,
+    animationName: { default: null, "@media (prefers-reduced-motion: no-preference)": pulse },
     animationDuration: "1.5s",
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
@@ -41,8 +41,8 @@ const styles = stylex.create({
   skeletonBarShort: { width: "33%" },
   errorBody: { display: "flex", alignItems: "flex-start", gap: 12, padding: 24 },
   errorMain: { flexGrow: 1, flexShrink: 1, flexBasis: "0%", minWidth: 0 },
-  errorTitle: { fontSize: 14, fontWeight: 500, color: tokens.fg },
-  errorMessage: { fontSize: 14, color: tokens.fgMuted },
+  errorTitle: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
+  errorMessage: { fontSize: "0.875rem", color: tokens.fgMuted },
   emptyCard: { borderStyle: "dashed" },
   emptyBody: {
     display: "flex",
@@ -52,8 +52,8 @@ const styles = stylex.create({
     padding: 40,
     textAlign: "center",
   },
-  emptyTitle: { fontSize: 14, fontWeight: 500, color: tokens.fg },
-  emptyHint: { maxWidth: 384, fontSize: 14, color: tokens.fgMuted },
+  emptyTitle: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
+  emptyHint: { maxWidth: 384, fontSize: "0.875rem", color: tokens.fgMuted },
   listCard: { overflow: "hidden", padding: 0 },
   list: { margin: 0, padding: 0, listStyle: "none" },
   row: {
@@ -76,7 +76,7 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    fontSize: 14,
+    fontSize: "0.875rem",
     fontWeight: 500,
     color: tokens.fg,
   },
@@ -85,7 +85,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     fontFamily: tokens.fontMono,
-    fontSize: 12,
+    fontSize: "0.75rem",
     color: tokens.fgMuted,
   },
 })
@@ -113,7 +113,7 @@ export const MonitorList = <M>(
 
   if (state === "loading") {
     return sx(h.div, null).attr("aria-busy", "true").attr("aria-label", "Loading monitors").children(
-      sx(h.p, styles.srOnly).children("Loading monitors"),
+      sx(h.p.attr("role", "status"), styles.srOnly).children("Loading monitors"),
       Card(h).attr("aria-hidden", "true").children(
         CardContent(h).children(
           sx(h.div, styles.skeletonBars).children(

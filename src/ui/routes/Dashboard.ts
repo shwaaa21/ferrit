@@ -41,17 +41,17 @@ const PAGE_SIZE = 10
 
 const styles = stylex.create({
   sectionHead: { display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 16 },
-  sectionTitle: { margin: 0, fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", color: tokens.fg },
-  subtitle: { margin: 0, marginTop: 4, fontSize: 14, color: tokens.fgMuted },
+  sectionTitle: { margin: 0, fontSize: "1rem", fontWeight: 600, letterSpacing: "-0.01em", color: tokens.fg },
+  subtitle: { margin: 0, marginTop: 4, fontSize: "0.875rem", color: tokens.fgMuted },
   statsGrid: { marginTop: 24, display: "grid", gridTemplateColumns: "1fr", gap: 16, "@media (min-width: 640px)": { gridTemplateColumns: "1fr 1fr" } },
   checksCard: { padding: 16 },
-  checksTitle: { fontSize: 14, fontWeight: 500, color: tokens.fg },
+  checksTitle: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
   checksBody: { marginTop: 8 },
   filters: { marginTop: 24, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 },
   filterButton: { textTransform: "capitalize" },
   list: { marginTop: 16 },
   pager: { marginTop: 16, display: "flex", alignItems: "center", gap: 8 },
-  pageLabel: { fontSize: 14, color: tokens.fgMuted },
+  pageLabel: { fontSize: "0.875rem", color: tokens.fgMuted },
 })
 
 export const DashboardProps = Schema.Struct({

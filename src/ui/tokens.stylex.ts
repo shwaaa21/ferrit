@@ -36,6 +36,21 @@ export const tokens = stylex.defineVars({
   statusDown: "hsl(0 84% 60%)",
   statusPaused: "hsl(240 5% 65%)",
   statusPending: "hsl(38 92% 50%)",
+  // Status colours as text. The status hues above are for dots, bars and
+  // borders; as text on the light background they fall below 4.5:1 contrast,
+  // so light mode uses darker shades of the same hues.
+  dangerText: {
+    default: "hsl(0 74% 42%)",
+    "@media (prefers-color-scheme: dark)": "hsl(0 84% 66%)",
+  },
+  successText: {
+    default: "hsl(160 84% 25%)",
+    "@media (prefers-color-scheme: dark)": "hsl(160 70% 50%)",
+  },
+  warningText: {
+    default: "hsl(32 95% 32%)",
+    "@media (prefers-color-scheme: dark)": "hsl(38 92% 60%)",
+  },
   fontSans: '"Inter", "Instrument Sans", ui-sans-serif, system-ui, sans-serif',
   fontMono: '"JetBrains Mono", ui-monospace, monospace',
   radius: "12px",

@@ -12,7 +12,7 @@ const styles = stylex.create({
     gap: 8,
     whiteSpace: "nowrap",
     borderRadius: tokens.radiusSm,
-    fontSize: 14,
+    fontSize: "0.875rem",
     fontWeight: 500,
     fontFamily: tokens.fontSans,
     borderWidth: 1,
@@ -55,7 +55,7 @@ const styles = stylex.create({
     ":hover": { backgroundColor: tokens.border },
   },
   sizeDefault: { minHeight: 36, paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8 },
-  sizeSm: { minHeight: 32, paddingLeft: 12, paddingRight: 12, fontSize: 12 },
+  sizeSm: { minHeight: 32, paddingLeft: 12, paddingRight: 12, fontSize: "0.75rem" },
   sizeLg: { minHeight: 40, paddingLeft: 24, paddingRight: 24 },
   sizeIcon: { minHeight: 36, width: 36, paddingLeft: 0, paddingRight: 0 },
 })

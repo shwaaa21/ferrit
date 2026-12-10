@@ -8,9 +8,9 @@ export interface SparklineCheck {
 }
 
 const styles = stylex.create({
-  empty: { fontSize: 14, color: tokens.fgMuted, margin: 0 },
+  empty: { fontSize: "0.875rem", color: tokens.fgMuted, margin: 0 },
   bars: { display: "flex", alignItems: "flex-end", gap: 2 },
-  bar: { height: 16, width: 4, borderRadius: 2 },
+  bar: { height: 16, width: 4, borderRadius: 2, forcedColorAdjust: "none" },
   barUp: { backgroundColor: tokens.statusUp },
   barDown: { backgroundColor: tokens.statusDown },
 })

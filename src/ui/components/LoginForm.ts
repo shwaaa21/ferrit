@@ -32,7 +32,7 @@ export const LoginForm = <M>(h: Html.H<M>, options: LoginFormOptions<M>) => {
       ).children(
         sx(h.label, fieldStyles.label).children(
           "Email",
-          sx(h.input.attr("name", "email").attr("type", "email").attr("required", "").attr("autocomplete", "email"), fieldStyles.input),
+          sx(h.input.attr("name", "email").attr("type", "email").attr("required", "").attr("autocomplete", "username").attr("spellcheck", "false"), fieldStyles.input),
         ),
         sx(h.label, fieldStyles.label).children(
           "Password",

@@ -20,10 +20,10 @@ const STATUS_LABEL: Record<AlertHistoryRowStatus, string> = { sent: "Sent", fail
 const styles = stylex.create({
   row: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 12 },
   main: { display: "flex", flexDirection: "column", gap: 2 },
-  kind: { fontSize: 14, fontWeight: 500, color: tokens.fg },
-  muted: { fontSize: 14, color: tokens.fgMuted },
+  kind: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
+  muted: { fontSize: "0.875rem", color: tokens.fgMuted },
   meta: { display: "flex", alignItems: "center", gap: 12 },
-  pill: { display: "inline-flex", alignItems: "center", borderRadius: 6, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border, paddingLeft: 8, paddingRight: 8, paddingTop: 2, paddingBottom: 2, fontSize: 12, fontWeight: 500, color: tokens.fg },
+  pill: { display: "inline-flex", alignItems: "center", borderRadius: 6, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border, paddingLeft: 8, paddingRight: 8, paddingTop: 2, paddingBottom: 2, fontSize: "0.75rem", fontWeight: 500, color: tokens.fg },
 })
 
 export const AlertHistoryRow = <M>(h: Html.H<M>, props: AlertHistoryRowProps) => {

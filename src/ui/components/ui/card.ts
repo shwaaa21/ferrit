@@ -24,7 +24,7 @@ const styles = stylex.create({
   },
   title: {
     margin: 0,
-    fontSize: 16,
+    fontSize: "1rem",
     fontWeight: 600,
     lineHeight: 1,
     letterSpacing: "-0.01em",
@@ -33,7 +33,7 @@ const styles = stylex.create({
   },
   description: {
     margin: 0,
-    fontSize: 14,
+    fontSize: "0.875rem",
     color: tokens.fgMuted,
   },
   content: {

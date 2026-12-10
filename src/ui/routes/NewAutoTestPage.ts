@@ -74,9 +74,9 @@ export class CreateAutoTest extends Command.Service<CreateAutoTest>()("autotests
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: 18, paddingTop: 20 },
   row: { display: "flex", flexWrap: "wrap", gap: 16 },
-  intro: { margin: 0, fontSize: 14, color: tokens.fgMuted, maxWidth: 720 },
+  intro: { margin: 0, fontSize: "0.875rem", color: tokens.fgMuted, maxWidth: 720 },
   actions: { display: "flex", alignItems: "center", gap: 12 },
-  cancel: { fontSize: 14, color: tokens.fgMuted },
+  cancel: { fontSize: "0.875rem", color: tokens.fgMuted },
   narrowField: { minWidth: 160 },
 })
 

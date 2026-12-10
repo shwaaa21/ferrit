@@ -16,7 +16,7 @@ const styles = stylex.create({
     paddingRight: 10,
     paddingTop: 2,
     paddingBottom: 2,
-    fontSize: 12,
+    fontSize: "0.75rem",
     fontWeight: 500,
     fontFamily: tokens.fontSans,
   },

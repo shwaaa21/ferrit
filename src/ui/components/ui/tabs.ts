@@ -24,7 +24,6 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: tokens.border,
     marginBottom: 20,
-    scrollbarWidth: "none",
   },
   tab: {
     display: "inline-flex",
@@ -39,16 +38,21 @@ const styles = stylex.create({
     borderBottomWidth: 2,
     borderBottomStyle: "solid",
     borderBottomColor: "transparent",
-    fontSize: 14,
+    fontSize: "0.875rem",
     fontWeight: 500,
     color: { default: tokens.fgMuted, ":hover": tokens.fg },
     textDecoration: "none",
     whiteSpace: "nowrap",
-    outlineStyle: "none",
-    boxShadow: { default: null, ":focus-visible": `inset 0 0 0 2px ${tokens.accent}` },
+    // An outline, not a box-shadow, so focus still shows in forced-colour modes.
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: 2,
+    outlineColor: tokens.accent,
+    outlineOffset: -2,
     borderRadius: 4,
   },
-  active: { color: tokens.fg, fontWeight: 600, borderBottomColor: tokens.accent },
+  // The underline (a border, so forced colours keep it) marks the tab; the
+  // weight stays the same so choosing a tab doesn't shift the row.
+  active: { color: tokens.fg, borderBottomColor: tokens.accent },
   badge: {
     minWidth: 18,
     paddingLeft: 6,
@@ -56,7 +60,7 @@ const styles = stylex.create({
     borderRadius: 999,
     backgroundColor: tokens.bgSubtle,
     color: tokens.fgMuted,
-    fontSize: 11,
+    fontSize: "0.6875rem",
     fontWeight: 600,
     textAlign: "center",
     fontVariantNumeric: "tabular-nums",

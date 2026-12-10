@@ -14,10 +14,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 const BROWSER_NAMES = { chromium: "Chromium (Chrome, Edge)", firefox: "Firefox", webkit: "WebKit (Safari)" } as const
 
 const styles = stylex.create({
-  list: { display: "grid", gridTemplateColumns: "180px 1fr", gap: 10, margin: 0, fontSize: 14 },
+  list: { display: "grid", gridTemplateColumns: "180px 1fr", gap: 10, margin: 0, fontSize: "0.875rem" },
   term: { color: tokens.fgMuted },
   value: { margin: 0, color: tokens.fg },
-  muted: { margin: 0, fontSize: 14, color: tokens.fgMuted },
+  muted: { margin: 0, fontSize: "0.875rem", color: tokens.fgMuted },
 })
 
 export const RunnerSettingsNoDeps = Html.component({

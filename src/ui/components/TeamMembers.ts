@@ -27,7 +27,7 @@ const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: 16 },
   list: { margin: 0, padding: 0, listStyle: "none", borderRadius: 6, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border },
   row: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: tokens.border, ":first-child": { borderTopWidth: 0 } },
-  email: { fontSize: 14, color: tokens.fg },
+  email: { fontSize: "0.875rem", color: tokens.fg },
   role: { textTransform: "capitalize" },
   inviteForm: { display: "flex", gap: 8 },
   srOnly: { position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", borderWidth: 0 },

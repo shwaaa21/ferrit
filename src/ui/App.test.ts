@@ -39,7 +39,7 @@ describe("App", () => {
     expect(html).toContain("Alpha")
     expect(html).toContain("Ada")
     expect(html).toContain("New HTTP monitor")
-    expect(html).toContain('aria-label="Breadcrumb"')
+    expect(html).toContain('aria-label="Breadcrumbs"')
     expect(html).toContain('aria-label="Search monitors"')
   })
 

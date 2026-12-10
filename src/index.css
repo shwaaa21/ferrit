@@ -41,3 +41,25 @@ body {
 #root {
   min-height: 100svh;
 }
+
+/* Headings wrap to balanced lines; paragraphs avoid a lone last word. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+/* Windows high contrast and other forced-colour modes drop backgrounds and
+   box-shadows, which is how the sidebar marks the current page. Underline
+   it there instead. */
+@media (forced-colors: active) {
+  nav a[aria-current="page"] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
