@@ -12,6 +12,7 @@ const render = async (props: {
   state?: "loading" | "error" | "success"
   query?: string
   status?: "all" | "up" | "down" | "paused" | "pending"
+  kind?: "all" | "http" | "auto_test"
 }): Promise<string> => {
   const Wrapper = Html.component({ name: "W", model: Schema.Struct({}), message: Schema.Never })
     .make({
@@ -28,6 +29,7 @@ const render = async (props: {
             query: props.query ?? "",
             status: props.status ?? "all",
             page: 1,
+            ...(props.kind !== undefined ? { kind: props.kind } : {}),
           },
         }),
     })
@@ -39,7 +41,27 @@ describe("Dashboard", () => {
   it("shows empty state scoped to the current team", async () => {
     const html = await render({ teams: [{ id: "t1", name: "Alpha" }], currentTeamId: "t1", monitors: [] })
     expect(html).toContain("Alpha")
-    expect(html).toContain("Create your first monitor")
+    expect(html).toContain("No monitors yet")
+    expect(html).toContain('href="/monitors/new"')
+    expect(html).toContain('href="/auto-tests/new"')
+  })
+
+  const autoTestOnly: ReadonlyArray<DashboardMonitor> = [
+    { id: "m1", teamId: "t1", name: "Shop basket", url: "https://shop.example.com", status: "up", kind: "auto_test" },
+  ]
+
+  it("says when a kind's tab is empty, and links to create that kind", async () => {
+    const html = await render({ teams: [{ id: "t1", name: "Alpha" }], currentTeamId: "t1", monitors: autoTestOnly, kind: "http" })
+    expect(html).toContain("No HTTP monitors yet")
+    expect(html).toContain('href="/monitors/new"')
+    expect(html).not.toContain("No monitors yet")
+    expect(html).not.toContain('href="/auto-tests/new"')
+  })
+
+  it("says when a search matches nothing, without offering to create", async () => {
+    const html = await render({ teams: [{ id: "t1", name: "Alpha" }], currentTeamId: "t1", monitors: autoTestOnly, query: "nothing like this" })
+    expect(html).toContain("No matching monitors")
+    expect(html).not.toContain("No monitors yet")
   })
 
   it("shows only the current team's monitors", async () => {

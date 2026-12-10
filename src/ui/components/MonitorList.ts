@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex"
 import { sx } from "../sx.ts"
 import { tokens } from "../tokens.stylex.ts"
 import { Card, CardContent } from "./ui/card.ts"
-import { Button } from "./ui/button.ts"
+import { Button, ButtonLink } from "./ui/button.ts"
 import { StatusBadge } from "./StatusBadge.ts"
 import { Badge } from "./ui/badge.ts"
 import type { MonitorStatus, MonitorViewItem } from "../lib/monitorsView.ts"
@@ -39,7 +39,9 @@ const styles = stylex.create({
   },
   skeletonBar: { height: 16, borderRadius: 4, backgroundColor: tokens.bgSubtle },
   skeletonBarShort: { width: "33%" },
-  errorBody: { display: "flex", alignItems: "flex-start", gap: 12, padding: 24 },
+  // Padding per side: CardContent sets each side, and in StyleX those
+  // longhands win over a `padding` shorthand passed on top.
+  errorBody: { display: "flex", alignItems: "flex-start", gap: 12, paddingTop: 24, paddingBottom: 24, paddingLeft: 24, paddingRight: 24 },
   errorMain: { flexGrow: 1, flexShrink: 1, flexBasis: "0%", minWidth: 0 },
   errorTitle: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
   errorMessage: { fontSize: "0.875rem", color: tokens.fgMuted },
@@ -49,11 +51,15 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     gap: 12,
-    padding: 40,
+    paddingTop: 40,
+    paddingBottom: 40,
+    paddingLeft: 24,
+    paddingRight: 24,
     textAlign: "center",
   },
   emptyTitle: { fontSize: "0.875rem", fontWeight: 500, color: tokens.fg },
   emptyHint: { maxWidth: 384, fontSize: "0.875rem", color: tokens.fgMuted },
+  emptyActions: { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 4 },
   listCard: { overflow: "hidden", padding: 0 },
   list: { margin: 0, padding: 0, listStyle: "none" },
   row: {
@@ -95,6 +101,20 @@ export interface MonitorListProps {
   readonly monitors: ReadonlyArray<MonitorViewItem>
   readonly statusFilter?: MonitorStatus | "all" | undefined
   readonly errorMessage?: string | undefined
+  /** What to say when nothing is listed; the default suits a team with no monitors. */
+  readonly empty?: MonitorListEmpty | undefined
+}
+
+export interface MonitorListEmpty {
+  readonly title: string
+  readonly hint: string
+  /** Links to create a monitor, the first one primary. */
+  readonly actions?: ReadonlyArray<{ readonly label: string; readonly href: string }> | undefined
+}
+
+const DEFAULT_EMPTY: MonitorListEmpty = {
+  title: "No monitors yet",
+  hint: "Create your first monitor to start tracking uptime.",
 }
 
 /**
@@ -109,7 +129,7 @@ export const MonitorList = <M>(
     readonly hrefFor?: ((id: string) => string) | undefined
   },
 ) => {
-  const { state, monitors, statusFilter = "all", errorMessage, onRetry, hrefFor } = props
+  const { state, monitors, statusFilter = "all", errorMessage, onRetry, hrefFor, empty = DEFAULT_EMPTY } = props
 
   if (state === "loading") {
     return sx(h.div, null).attr("aria-busy", "true").attr("aria-label", "Loading monitors").children(
@@ -145,9 +165,13 @@ export const MonitorList = <M>(
   if (visible.length === 0) {
     return Card(h, styles.emptyCard).children(
       CardContent(h, styles.emptyBody).children(
-        sx(h.div, styles.emptyTitle).children("No monitors yet"),
-        sx(h.div, styles.emptyHint).children("Create your first monitor to start tracking uptime."),
-        Button(h).children("Create monitor"),
+        sx(h.div, styles.emptyTitle).children(empty.title),
+        sx(h.div, styles.emptyHint).children(empty.hint),
+        (empty.actions ?? []).length === 0 ? null : sx(h.div, styles.emptyActions).children(
+          ...(empty.actions ?? []).map((action, index) =>
+            ButtonLink(h, { href: action.href, variant: index === 0 ? "default" : "outline" }).key(action.href).children(action.label)
+          ),
+        ),
       ),
     )
   }

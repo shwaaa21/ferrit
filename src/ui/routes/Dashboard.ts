@@ -6,7 +6,7 @@ import { sx } from "../sx.ts"
 import { tokens } from "../tokens.stylex.ts"
 import { Button } from "../components/ui/button.ts"
 import { Card } from "../components/ui/card.ts"
-import { MonitorList } from "../components/MonitorList.ts"
+import { MonitorList, type MonitorListEmpty } from "../components/MonitorList.ts"
 import type { MonitorListState } from "../components/MonitorList.ts"
 import { Sparkline } from "../components/Sparkline.ts"
 import { UptimeSummary } from "../components/UptimeSummary.ts"
@@ -85,6 +85,27 @@ export const DashboardEvents = UiSchema.TaggedEnum({
   RequestedPage: { page: Schema.Number },
 })
 
+const NEW_HTTP = { label: "New HTTP monitor", href: AppRoute.NewMonitor.href() }
+const NEW_AUTO_TEST = { label: "New auto test", href: AppRoute.NewAutoTest.href() }
+
+/** What the list says when it shows nothing: no monitors, none of this kind, or no matches. */
+const emptyState = (kind: "all" | "http" | "auto_test", teamTotal: number, kindTotal: number): MonitorListEmpty => {
+  if (kindTotal > 0) {
+    return { title: "No matching monitors", hint: "Try a different search or status." }
+  }
+  if (kind === "http" && teamTotal > 0) {
+    return { title: "No HTTP monitors yet", hint: "An HTTP monitor checks that a page answers, on a schedule.", actions: [NEW_HTTP] }
+  }
+  if (kind === "auto_test" && teamTotal > 0) {
+    return { title: "No auto tests yet", hint: "An auto test runs a real browser through a flow on your site, such as search and checkout.", actions: [NEW_AUTO_TEST] }
+  }
+  return {
+    title: "No monitors yet",
+    hint: "Check that a page answers, or test a whole flow in a real browser.",
+    actions: kind === "auto_test" ? [NEW_AUTO_TEST, NEW_HTTP] : [NEW_HTTP, NEW_AUTO_TEST],
+  }
+}
+
 export const Dashboard = Html.component({
   name: "Dashboard",
   props: DashboardProps,
@@ -151,6 +172,7 @@ export const Dashboard = Html.component({
           state: listState,
           monitors: result.items,
           statusFilter: "all",
+          empty: emptyState(kind, teamMonitors.length, listed.length),
           hrefFor: (id) => AppRoute.Monitor.href({ params: { id } }),
           ...(errorMessage !== undefined ? { errorMessage } : {}),
           onRetry: () => DashboardMessage.RequestedRetry(),

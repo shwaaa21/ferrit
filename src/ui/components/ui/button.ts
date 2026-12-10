@@ -53,6 +53,7 @@ const styles = stylex.create({
     color: tokens.fg,
     ":hover": { backgroundColor: tokens.border },
   },
+  link: { textDecoration: "none" },
   sizeDefault: { minHeight: 36, paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8 },
   sizeSm: { minHeight: 32, paddingLeft: 12, paddingRight: 12, fontSize: "0.75rem" },
   sizeLg: { minHeight: 40, paddingLeft: 24, paddingRight: 24 },
@@ -83,6 +84,20 @@ export interface ButtonOptions {
   readonly type?: "button" | "submit" | "reset" | undefined
   readonly disabled?: boolean | undefined
 }
+
+/** A link styled as a Button, for an action that opens a page. */
+export const ButtonLink = <M>(h: Html.H<M>, options: {
+  readonly href: string
+  readonly variant?: ButtonVariant | undefined
+  readonly size?: ButtonSize | undefined
+}) =>
+  sx(
+    h.a.attr("href", options.href),
+    styles.base,
+    styles.link,
+    variantStyles[options.variant ?? "default"],
+    sizeStyles[options.size ?? "default"],
+  )
 
 export const Button = <M>(h: Html.H<M>, options: ButtonOptions = {}) => {
   const {
