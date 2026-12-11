@@ -27,6 +27,7 @@ beforeAll(async () => {
     autoTests: { allowPrivateNetwork: true, maxConcurrentRuns: 2 },
     secretsEncryptionKey: key,
     ...(artifacts === undefined ? {} : { artifacts }),
+    healthPort: 0,
   })
 })
 
@@ -47,6 +48,13 @@ const api = async (cookie: string, path: string, init: { method?: string; body?:
 }
 
 describe("browser worker process", { timeout: 60_000 }, () => {
+  it("answers health checks while it's polling", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    const res = await fetch(`http://127.0.0.1:${worker.healthPort}/healthz`)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, stopping: false, memory: { pressure: expect.any(String) } })
+  })
+
   it("runs Run now and scheduled auto tests that the API queued, with the team's secrets", async () => {
     const signUp = await fetch(`${server.baseUrl}/api/auth/sign-up/email`, {
       method: "POST",

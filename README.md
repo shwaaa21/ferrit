@@ -106,6 +106,8 @@ up/down don't run migrations or wipe data: after a fresh volume, still run
 
 - `pnpm dev` — Vite dev server (`/api` proxied to `pnpm dev:api`).
 - `pnpm dev:api` — API dev server (reads `.env`).
+- `pnpm worker` — a browser worker that runs queued auto tests, for use with `AUTO_TEST_WORKER=external` on the API. Setup, Docker, systemd and sizing: [`docs/browser-worker.md`](docs/browser-worker.md).
+- `pnpm ai:eval` — the AI authoring evaluation set against the fixture shop, on a real model (needs `ANTHROPIC_API_KEY`; spends tokens).
 - `pnpm build` — `tsc -b && vite build`.
 - `pnpm test` — unit tests in `src/` (vitest + Effect UI `Story`/`HtmlServer`); no database needed.
 - `pnpm test:integration` — Postgres repositories and the HTTP API with BetterAuth, against `TEST_DATABASE_URL` (needs `pnpm db:up` + `pnpm db:migrate`).

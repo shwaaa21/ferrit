@@ -141,6 +141,12 @@ export class BrowserRunner extends Context.Service<BrowserRunner, {
   readonly run: (script: AutoTestScript, options?: RunOptions) => Effect.Effect<AutoTestResult, RunnerError>
   /** Opens a fresh browser for step-by-step use. Takes one of the runner's slots until its scope closes. */
   readonly openSession: (options: SessionOptions) => Effect.Effect<BrowserSession, RunnerError, Scope.Scope>
+  /**
+   * Replaces the browser processes: runs from now on get fresh ones, and the
+   * old ones close as soon as their runs end. For memory pressure and after a
+   * browser stopped responding.
+   */
+  readonly recycle: Effect.Effect<void>
   /** Opens a fresh browser for recording. Takes one of the runner's slots until its scope closes. */
   readonly openRecorder: (options: SessionOptions) => Effect.Effect<RecorderSession, RunnerError, Scope.Scope>
 }>()("ferrit/BrowserRunner") {}
