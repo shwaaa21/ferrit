@@ -18,13 +18,15 @@
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, Run now; hourly retention (30-day checks) | Production scheduler (the tick runs in the API process) |
 | M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
 | M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
+| Demo trial | 🟡 | `/demo` playground (script editor, plain-English read-back, fixture shop); guest runs on the real runner behind a visitor cookie; single-use 30-minute claim token; signing up or logging in claims the run into the first team (ADR-021) | Rate limits and expired-row cleanup for guest runs; the keep flow hasn't been walked end to end against a real worker |
 | M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
 
 Done so far: pinned dependencies, repo tidy-up and routing (2026-12-10); the
 monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
-(2026-12-11). What's next:
+(2026-12-11). In progress: the demo trial (playground plus a real guest run kept
+on sign-up, ADR-021). What's next:
 
 1. **Try the AI on a real model.** Run `pnpm ai:eval` with an Anthropic key, record the result in `MODEL_RATINGS`, then write and fix an auto test against a real staging site. Nothing AI-related has met a real model yet: all tests use a scripted one.
 2. **AI work onto the workers (J5b).** Describe it, Suggest a fix, tidy-up and recordings still run in the API process, on its own browser, with jobs kept in memory (lost on restart, one server only). Move them onto the job queue with their events in Postgres, and relay recording frames through the API, so they get the worker guards and survive restarts.
@@ -32,8 +34,9 @@ monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
 4. **Email delivery (M4).** An `EmailService` adapter behind the existing port: SES, Resend or plain SMTP, chosen by configuration so it isn't tied to one provider. Until then alerts only reach the log.
 5. **CI (M6 part 1).** GitHub Actions: `tsc -b`, `oxlint`, unit tests, `vite build`, integration tests against a Postgres service, browser tests with Chromium; `pnpm install --frozen-lockfile` (ADR-017).
 6. **Teams (M2b).** Decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder.
-7. **Hardening (M6 part 2).** Header encryption at rest (UQ-5, reusing the secrets cipher), rate limits on sign-in, sign-up and creation (UQ-3), structured logs and metrics (queue depth, run durations, worker health).
-8. **Deployment with Alchemy (M6 part 3).** See M6 below: read the Alchemy 2.0 documentation first, then a preview stack on one provider and a second to prove the app isn't tied to it.
+7. **Demo trial guards (D3).** Rate-limit `/api/demo/runs` per IP and per visitor, cap concurrent demo jobs, and delete expired `guest_runs` on a schedule; then walk the playground → real run → sign-up → keep flow against a worker.
+8. **Hardening (M6 part 2).** Header encryption at rest (UQ-5, reusing the secrets cipher), rate limits on sign-in, sign-up and creation (UQ-3), structured logs and metrics (queue depth, run durations, worker health).
+9. **Deployment with Alchemy (M6 part 3).** See M6 below: read the Alchemy 2.0 documentation first, then a preview stack on one provider and a second to prove the app isn't tied to it.
 
 ### Open decisions
 
@@ -57,6 +60,7 @@ monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
 - Integration tests share one test database and run one file at a time, because all test servers' workers share one queue.
 - One WebKit browser test is occasionally slow under parallel load.
 - Recording streams screenshots about once a second; no scrolling or hover in the stream yet.
+- Demo guest runs share the runner with saved tests but have no rate limit or concurrency cap, and expired `guest_runs` rows are only removed when the repository is asked to (no scheduled sweep yet).
 - Milestone text below predates Effect UI and the auto test work; the status tables above are current.
 
 ### Auto tests
@@ -78,6 +82,16 @@ Browser auto tests with plain-English scripts, authored by describing or recordi
 | J10 More AI providers | ⬜ | OpenAI, Google (Gemini) and OpenAI-compatible adapters (the last with the private-network guard on its endpoint), each rated by `pnpm ai:eval` before it's listed |
 | J11 Runner extras | ⬜ | From the design but not built: closing known marketing pop-ups automatically, network throttling ("4G", "Slow 3G"), basic auth for staging sites, Pick on page (rewrite one line's target by clicking it), scrolling and hover in the recorder |
 | J12 Eval in CI | ⬜ | Run the evaluation set on a schedule (not every PR: it costs tokens) and fail a prompt change that lowers the pass rate |
+
+### Demo trial
+
+A public playground that shows the real runner, then keeps the result on sign-up — decision ADR-021.
+
+| Slice | State | Scope |
+| --- | --- | --- |
+| D1 Playground | ✅ | Public `/demo`: live script editor, parser read-back step by step, fixture shop served same-origin; signed-in visitors get a way back into the app |
+| D2 Guest run + claim | 🟡 | `guest_runs` table; `DemoRunService` runs the script once on the real `BrowserRunner` and binds it to a `ferrit_demo` visitor cookie; single-use 30-minute claim token; `/api/demo/runs` (public) and `/api/demo/claim` (authenticated, atomic, releases on failure); signing up **or logging in** claims the run and lands on the new monitor; if it can't be kept the visitor returns to `/demo?kept=…` with the reason | Not walked end to end against a real worker |
+| D3 Abuse guards | ⬜ | Rate limit guest runs per IP and per visitor, cap concurrent demo jobs, delete expired rows on a schedule |
 
 ---
 
