@@ -12,42 +12,72 @@
 | Milestone | State | Built | Gaps |
 | --- | --- | --- | --- |
 | M0 Setup | ✅ | Vite + StyleX tokens, Effect services/Layers, vitest, import-boundary lint rules, pinned deps (ADR-017) | — |
-| M1 Auth + personal team | ✅ | BetterAuth sign-up/in/out, session guard on `/api/teams*` + `/api/monitors*`, personal team named after the user | Rate-limit interface |
-| M2 Monitor CRUD + headers | 🟡 | API: list/create/get/patch/delete, quota 50, header validation, ≤1 redirect; UI: create form | Headers stored **plaintext** (UQ-5); no edit / pause / delete UI |
+| M1 Auth + personal team | ✅ | BetterAuth sign-up/in/out, session guard on `/api/teams*` + `/api/monitors*`, personal team named after the user | Rate limits (UQ-3) |
+| M2 Monitor CRUD + headers | 🟡 | API: list/create/get/patch/delete, quota 50, header validation, ≤1 redirect; UI: create form, monitor page with Run now, Pause/Resume, Edit, Delete | Headers stored **plaintext** (UQ-5); headers can't be seen or edited in the UI |
 | M2b Teams & ACL | 🟡 | `PolicyService` roles, `GET /api/teams`, team switcher | Create team, invite, remove, transfer endpoints + UI (blocked on UQ-6); Teams page is a placeholder |
-| M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, `POST /api/monitors/:id/check` | 30-day purge job; prod scheduler (EventBridge) |
-| M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` wired into the server (each check is evaluated), Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict | Emails go to the log (`EmailService.layerConsole`): no SES layer; `AlertHistoryRow` still unused |
-| M5 Dashboard polish | 🟡 | Admin-style shell with sliding sidebar, page headers, URL routing (`src/ui/routes.ts`) with search/status/page in the URL, uptime %, p50/p95, sparkline | Monitor detail page is a stub; no skeleton/empty CTA pass, no a11y audit |
-| M6 AWS preview | ⬜ | `Db.ts` RDS TLS handling | Alchemy stacks, CI, header encryption, rate limiting, CloudWatch logs, e2e |
+| M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, Run now; hourly retention (30-day checks) | Production scheduler (the tick runs in the API process) |
+| M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
+| M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
+| M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
 
-1. ~~**Pin dependencies (ADR-017)**~~ — done 2026-12-10 (`@effect/ui*@6679263`, exact versions; `pnpm build` and `--frozen-lockfile` green).
-2. ~~**Repo tidy-up**~~ — done 2026-12-10: SQLite stack and orphan `domain/User.ts` removed, package renamed `ferrit`, React lint rules replaced by import-boundary rules, fakes moved to `test/test-layers/`.
-3. ~~**Routing**~~ — done 2026-12-10: Effect UI `Route`/`BrowserRouter` (no nuqs: it is React-only). Routes `/`, `/monitors`, `/monitors/:id`, `/teams`, `/settings`, catch-all; list search/status/page live in the URL via `Router.patchSearch`; sidebar items are links; per-page titles. Current team is still Model state.
-4. **Monitor detail page (M5)**: uptime 7d/30d, latency, checks table, masked headers, plus edit / pause / delete (closes the M2 UI gap).
-5. ~~**Wire alerts end to end (M4)**~~ — mostly done 2026-12-11 with J9: repositories, routes, evaluation after each check, recipients editor. Left: an email provider (SES, with M6) and alert history on the monitor page.
-6. **Teams (M2b)**: decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder with `TeamMembers`.
-7. **Hardening (M6 part 1)**: headers encryption at rest (decide UQ-5), auth + create rate limits, 30-day check purge.
-8. **AWS preview (M6 part 2)**: Alchemy stack, CI (`tsc`, `oxlint`, `vitest`, `vite build`, deploy preview), SES layer, Playwright e2e of J-1..J-4.
+Done so far: pinned dependencies, repo tidy-up and routing (2026-12-10); the
+monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
+(2026-12-11). What's next:
 
-### AutoTests (current focus)
+1. **Try the AI on a real model.** Run `pnpm ai:eval` with an Anthropic key, record the result in `MODEL_RATINGS`, then write and fix an auto test against a real staging site. Nothing AI-related has met a real model yet: all tests use a scripted one.
+2. **AI work onto the workers (J5b).** Describe it, Suggest a fix, tidy-up and recordings still run in the API process, on its own browser, with jobs kept in memory (lost on restart, one server only). Move them onto the job queue with their events in Postgres, and relay recording frames through the API, so they get the worker guards and survive restarts.
+3. **Monitor page (M5).** Uptime over 7 and 30 days, a latency chart, an HTTP monitor's headers (masked) with editing, and alert history (`AlertHistoryRow`).
+4. **Email delivery (M4).** An `EmailService` adapter behind the existing port: SES, Resend or plain SMTP, chosen by configuration so it isn't tied to one provider. Until then alerts only reach the log.
+5. **CI (M6 part 1).** GitHub Actions: `tsc -b`, `oxlint`, unit tests, `vite build`, integration tests against a Postgres service, browser tests with Chromium; `pnpm install --frozen-lockfile` (ADR-017).
+6. **Teams (M2b).** Decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder.
+7. **Hardening (M6 part 2).** Header encryption at rest (UQ-5, reusing the secrets cipher), rate limits on sign-in, sign-up and creation (UQ-3), structured logs and metrics (queue depth, run durations, worker health).
+8. **Deployment with Alchemy (M6 part 3).** See M6 below: read the Alchemy 2.0 documentation first, then a preview stack on one provider and a second to prove the app isn't tied to it.
 
-Browser auto tests with plain-English scripts, authored by describing or recording them, on the team's own AI key — design in `docs/auto-tests.md`, pricing in `docs/pricing.md`, decisions ADR-018 to ADR-020.
+### Open decisions
+
+| Question | Why it matters | Where |
+| --- | --- | --- |
+| UQ-3 Rate limits: 50 monitors/team, 10 auth attempts/min/IP? | Abuse protection before anyone outside can sign up | `docs/spec.md` |
+| UQ-4 Branding and design direction | Logo, name, colours beyond the current tokens | `docs/spec.md` |
+| UQ-5 Custom headers: allowlist, size limits, encryption | Headers can carry credentials and are stored in plain text today | `docs/spec.md` |
+| UQ-6 Team sharing: roles, invite flow, teams per user | Blocks M2b | `docs/spec.md` |
+| Hosting providers for M6 | AWS only, or AWS plus an alternative (e.g. Cloudflare R2 for artefacts, Hetzner for workers, Neon for Postgres)? Decides the Alchemy stacks | M6 |
+| Alchemy 2.0 is in beta (`2.0.0-beta.88`) | Adopt the beta, or an earlier stable line, for production infrastructure | M6 |
+| Prices | `docs/pricing.md` sets band sizes but no prices; they wait for measured run costs from the workers | `docs/pricing.md` |
+| Next AI providers | OpenAI, Google and OpenAI-compatible adapters exist only as names; each needs an adapter and an eval run | `docs/auto-tests.md` §6.5 |
+| Failure videos and privacy | Videos show customer-facing pages, possibly with personal data typed by the script; do teams need to turn them off, or a shorter retention? | `docs/browser-worker.md` |
+
+### Known gaps and tech debt
+
+- AI jobs (Describe it, fix, tidy) and recordings live in the API's memory: a restart loses them, and they don't work across several API servers (J5b).
+- Run now waits by polling the queue every half second, up to 6 minutes; fine at this scale, but a notification (Postgres `LISTEN/NOTIFY`) would be quicker and lighter.
+- The scheduler tick runs in the API process; with more than one API server, ticks overlap (monitors are claimed, so nothing runs twice, but it's wasted work). A single scheduler (a cron service, or a leader lock) is needed before scaling out.
+- Integration tests share one test database and run one file at a time, because all test servers' workers share one queue.
+- One WebKit browser test is occasionally slow under parallel load.
+- Recording streams screenshots about once a second; no scrolling or hover in the stream yet.
+- Milestone text below predates Effect UI and the auto test work; the status tables above are current.
+
+### Auto tests
+
+Browser auto tests with plain-English scripts, authored by describing or recording them, on the team's own AI key — design in `docs/auto-tests.md`, workers in `docs/browser-worker.md`, pricing in `docs/pricing.md`, decisions ADR-018 to ADR-020.
 
 | Slice | State | Scope |
 | --- | --- | --- |
-| J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/autotest/`); auto test settings schema lands with J3 |
-| J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm autotest:run`. Not yet: automatic marketing pop-up closing, network throttling |
-| J3 Auto tests | ✅ | `kind: "auto_test"` monitors in DB and API, background runs claimed per tick, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/auto-tests/options`; HTTP and auto tests share status, uptime and the alert hook. Also: one bad monitor no longer stops a tick |
-| J4 UI | ✅ | `/auto tests/new` with a live-checked script editor and settings; monitor page for HTTP and auto tests (Run now, Pause/Resume, Edit, Delete with confirm, latest/selected run step by step with screenshots and evidence, check history); Settings → Secrets; Auto test badge in the list |
-| J5 Production runner | ✅ | Postgres job queue (`browser_jobs`, claimed with `FOR UPDATE SKIP LOCKED`, renewable leases, one active job per monitor, Run now ahead of schedule, per-team limit); `BrowserWorker` (embedded in the API by default, or `pnpm worker` processes with `AUTO_TEST_WORKER=external`; graceful drain on SIGTERM); `docker/worker.Dockerfile` + compose profile; artefact store (disk / S3) for screenshots and videos of failed runs; hourly retention (30-day checks and artefacts, 7-day jobs). Alerting was done with J9. Not yet: AI jobs and recordings still run in the API process; S3 bucket and ECS service themselves (M6) |
-| J6 Describe it | ✅ | Settings → AI (provider, model, key tested then stored encrypted, shown as ••••1234, model ratings); Anthropic adapter on the official SDK (caching, effort, refusal fallbacks, reasoning blocks passed back); the agent (`look` / `run_line` / `submit_script` / `give_up`) driving a live browser session, replayed from a fresh browser before it's offered; background jobs with live progress and Stop; "Describe it" tab; `pnpm ai:eval`. Not yet: other providers, a model rating from a real eval run |
-| J7 Record it | ✅ | Live browser streamed as frames into the "Record it" tab; clicks, typing, checkboxes, dropdowns and keys become lines by accessible name (verified to find the same element, then run through the engine); passwords become `{{secret.NAME}}` with a one-click save; optional AI tidy-up job. Not yet: Pick on page, scrolling/hover in the stream |
-| J8 Fix it | ✅ | "Suggest a fix" on a failed run: the AI re-runs the lines before the failure, then proposes a minimal edit (expectations can't be dropped or weakened) that passed a replay, shown as a diff with Apply, or says the site is broken |
-| J9 Triage | ✅ | On the first down alert of an auto test, the AI triages once per incident (2-minute wait, then the plain alert and the verdict as an update); drift → fix and diff in the email, site broken → marked as such; Apply from the monitor page; opt-in auto-apply after a second clean replay; every script version kept, with Undo |
-
-Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Slack alerts are the cheapest wins because `AlertChannel` is already a discriminated union.
+| J1 Script language | ✅ | AST, parser with line-numbered issues and suggestions, describe-back (`src/domain/autotest/`) |
+| J2 Runner | ✅ | `BrowserRunner` port + Playwright adapter: target resolution, plain-English failures, page-load waits, timeouts, secrets masking, screenshots, console/network evidence, devices, Chromium/Firefox/WebKit, `maxConcurrentRuns`; fixture-site browser tests; `pnpm autotest:run` |
+| J3 Auto tests | ✅ | `kind: "auto_test"` monitors in DB and API, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/auto-tests/options`; HTTP and auto tests share status, uptime and alerts |
+| J4 UI | ✅ | `/auto-tests/new` with a live-checked script editor and settings; monitor page (Run now, Pause/Resume, Edit, Delete, runs step by step with screenshots and evidence, history); Settings → Secrets |
+| J5 Production runner | ✅ | Postgres job queue (`browser_jobs`: `FOR UPDATE SKIP LOCKED`, renewable leases, one active job per monitor, Run now first, per-team limit); `BrowserWorker` embedded in the API or as `pnpm worker` processes; guards (job deadline, hung-browser backstop, lost-claim cancel, crashed and long-lived browsers replaced, memory back-pressure, graceful hand-back on shutdown, `/healthz`); worker image and compose profile; artefact store (disk / S3-compatible) with videos of failed runs; hourly retention |
+| J6 Describe it | ✅ | Settings → AI (bring your own key, tested then stored encrypted); Anthropic adapter on the official SDK; the agent driving a live browser one line at a time, replayed before it's offered; live progress and Stop; `pnpm ai:eval` |
+| J7 Record it | ✅ | Live browser streamed into the "Record it" tab; clicks, typing, checkboxes, dropdowns and keys become lines by accessible name, verified and run as they're recorded; passwords become `{{secret.NAME}}`; optional AI tidy-up |
+| J8 Fix it | ✅ | "Suggest a fix" on a failed run: a minimal edit that keeps every expectation and passed a replay, shown as a diff with Apply, or "the site is broken" |
+| J9 Triage | ✅ | Before an auto test's first down alert: the AI's verdict once per incident, the fix and diff in the email, Apply, opt-in auto-apply after two clean replays, script versions with Undo |
+| J5b AI work on workers | ⬜ | Next step 2 above |
+| J10 More AI providers | ⬜ | OpenAI, Google (Gemini) and OpenAI-compatible adapters (the last with the private-network guard on its endpoint), each rated by `pnpm ai:eval` before it's listed |
+| J11 Runner extras | ⬜ | From the design but not built: closing known marketing pop-ups automatically, network throttling ("4G", "Slow 3G"), basic auth for staging sites, Pick on page (rewrite one line's target by clicking it), scrolling and hover in the recorder |
+| J12 Eval in CI | ⬜ | Run the evaluation set on a schedule (not every PR: it costs tokens) and fail a prompt change that lowers the pass rate |
 
 ---
 
@@ -322,10 +352,30 @@ Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Sl
 
 ---
 
-## M6 — Hardening & preview deployment on AWS
+## M6 — Hardening & preview deployment (provider-neutral, with Alchemy)
+
+**Not tied to one cloud.** Ferrit's code needs only Postgres, an
+S3-compatible object store, a place to run two containers (the API and the
+browser worker), an email sender and a scheduler tick. Each is behind a port or
+a standard protocol, so the app doesn't change between providers; only the
+Alchemy stack does. Planned stacks:
+
+| Piece | AWS stack | An alternative stack (example) |
+| --- | --- | --- |
+| Postgres | RDS Postgres 16 | Neon, Supabase, or Postgres on a VM |
+| Artefacts | S3 with a lifecycle rule on `runs/` | Cloudflare R2 or Backblaze B2 (`S3_ENDPOINT`) |
+| API | ECS Fargate (or Lambda for the HTTP API only) | A container host (Fly.io, Hetzner VM, Railway) |
+| Browser workers | ECS Fargate service, scaled on queue depth | Hetzner / any VM with Docker (`docs/browser-worker.md`) |
+| Scheduler | EventBridge Scheduler → tick | The API's built-in ticker on one instance, or a cron container |
+| Email | SES | Resend or SMTP behind `EmailService` |
+| Static UI | S3 + CloudFront | Cloudflare Pages or any static host |
+
+Before writing stacks: read the Alchemy 2.0 documentation (it's in beta and
+rebuilt on Effect; its provider packages and resource names have to be
+confirmed, not guessed), and decide the providers (see Open decisions).
 
 **Behavior:**
-- Alchemy **AWS** preview stack (`preview` stage) provisions **RDS Postgres + S3/CloudFront + Lambda/ECS + EventBridge Scheduler** (no prod secrets).
+- An Alchemy preview stack (`preview` stage) on the chosen provider provisions Postgres, the artefact bucket, the API and worker containers, the scheduler and the static UI (no prod secrets); a second stack on another provider deploys the same build.
 - CI: `tsc -b`, `oxlint`, `vitest`, `vite build`, `alchemy deploy --stage preview` on PR.
 - Security hardening: SSRF blocklist (`localhost`, `169.254.169.254`, `metadata.google.internal`), **headers encryption** (`HEADERS_ENCRYPTION_KEY`), rate limiting on auth/monitor/team creation, secrets redacted in logs (incl. headers).
 - Observability: CloudWatch JSON logs, requestId, tracing spans for checks/alerts.
@@ -354,11 +404,36 @@ Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Sl
 
 ## Future (out of MVP) — stated for context, not committed
 
-- M7 Billing (Stripe via Alchemy, plan limits per team)
-- M8 Status pages (public slug, incident timeline, team-scoped)
-- M9 Multi-channel alerts (webhook, Slack) — extend `AlertChannel` discriminant
-- M10 Multi-region checks + status-page regions
-- M11 Advanced header features (templated vars, per-environment secrets vault)
+Ideas worth keeping, roughly by value for effort. None is scheduled.
+
+**Monitoring**
+- **Status pages** (M8): a public page per team or per group of monitors, with incidents and history; custom domain.
+- **More alert channels** (M9): webhook, Slack, Microsoft Teams, PagerDuty, SMS; `AlertChannel` is already a discriminated union. Per-monitor escalation (who after how long).
+- **Maintenance windows**: pause alerts (or checks) on a schedule or for a deploy, with an API to start one from CI.
+- **Incidents**: group the failures of one outage, with a timeline, notes and a root cause; alert on the incident, not every check.
+- **More HTTP checks**: response body contains / JSON path equals, response-time thresholds, TLS certificate expiry, domain expiry, POST with a body.
+- **Heartbeat (cron) monitors**: a URL a job calls when it runs; alert when it doesn't.
+- **Multi-region checks** (M10): workers in several regions (a `region` label on jobs), confirm a failure from a second region before alerting.
+
+**Auto tests**
+- **Performance budgets**: Core Web Vitals and page timings recorded on every run, alerting when a page gets slower.
+- **Visual checks**: compare a screenshot with the last good one and flag large changes.
+- **API steps in scripts**: `Request GET /api/basket` and expect on the response, for flows that mix UI and API.
+- **Data-driven runs**: run one script for a list of inputs (products, locales, devices) and report each.
+- **Run on deploy**: an API or GitHub Action that runs a team's auto tests against a preview URL and reports back on the pull request.
+- **Export to Playwright code**, for teams that want to take a script into their own test suite.
+
+**AI**
+- **Weekly summary**: what failed, what was fixed automatically, flaky tests, by email.
+- **Flakiness detection**: spot auto tests that fail and pass without changes, and suggest the wait or target that would steady them.
+- **Ask about a failure**: a question box on a failed run ("why did this fail?") answered from its evidence.
+- **Suggested auto tests**: crawl a site and propose the journeys worth monitoring.
+
+**Platform**
+- **Billing** (M7): plans by auto test runs per month (`docs/pricing.md`), Stripe, limits per team.
+- **SSO (SAML/OIDC)**, **audit log** of who changed what (script versions are a start), **API keys and a public API**, an **Alchemy/Terraform provider** for managing monitors as code.
+- **Self-hosting guide**: one Docker Compose file with the API, a worker, Postgres and MinIO.
+- **Mobile notifications** (push via a small app or web push).
 
 ---
 

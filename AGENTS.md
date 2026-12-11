@@ -51,10 +51,10 @@ Route handlers translate transport input → application commands and typed erro
 
 ## Current project phase
 
-- M0–M3 are largely built (auth, personal teams, monitor CRUD API, checker + dev ticker, dashboard). M4 alerts exist in domain/application only. See **Status** at the top of `docs/roadmap.md` for what's done, the gaps, and the next steps in order.
-- **No prod infra yet**: the AWS/Alchemy preview stack (M6) is not started.
-- Open follow-ups: UQ-3 (quotas), UQ-4 (branding), UQ-5 (headers allowlist/encryption), UQ-6 (invite flow) — see `docs/spec.md:2`.
-- Keep `docs/roadmap.md` **Status** current when a slice lands.
+- M0–M3 are built (auth, personal teams, monitor CRUD, checker). Alerts are wired (M4) but only log emails: no email provider yet. Auto tests J1–J9 are built: script language, Playwright runner, queue and browser workers (J5, `docs/browser-worker.md`), and the AI features (Describe it, Record it, Fix it, triage) on the team's own key (ADR-019/020).
+- **No deployed infrastructure yet** (M6). It is planned with Alchemy and kept provider-neutral: Postgres, an S3-compatible store, containers, an email port.
+- Open questions: UQ-3 (rate limits), UQ-4 (branding), UQ-5 (headers encryption), UQ-6 (invite flow), plus the M6 provider choice — see **Open decisions** in `docs/roadmap.md`.
+- Keep `docs/roadmap.md` **Status**, **Next steps** and **Known gaps** current when a slice lands.
 
 ## Package manager
 

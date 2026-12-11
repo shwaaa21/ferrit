@@ -438,6 +438,10 @@ model's rating in `MODEL_RATINGS` (`src/domain/ai/ModelChoice.ts`).
 | **J7 Record it** | Recorder (§6.3) with optional AI tidy-up. |
 | **J8 Fix it** | Repair suggestions on failing auto tests (§6.4). |
 | **J9 Triage** | Automatic triage after two failures in a row (§6.4a): drift vs genuine failure, verified fixes in the alert, optional auto-apply with versioning and undo. Builds on J8 and the alerting work (roadmap step 5). |
+| **J5b AI work on workers** | Describe it, Suggest a fix, tidy-up and recordings moved from the API process onto the job queue and workers, with their events in Postgres. |
+| **J10 More AI providers** | OpenAI, Google and OpenAI-compatible adapters (§6.5), each rated by the evaluation set before it's listed. |
+| **J11 Runner extras** | Closing known marketing pop-ups, network throttling, basic auth for staging sites (§3.6), Pick on page (§1), scrolling and hover in the recorder. |
+| **J12 Eval in CI** | The evaluation set (§6.6) on a schedule, failing a prompt change that lowers the pass rate. |
 
 ## 8. Decisions on earlier open questions
 
