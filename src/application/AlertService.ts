@@ -2,7 +2,7 @@ import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Schedule } f
 import type { AutoTestTriage as Triage } from "../domain/autotest/ScriptHistory.ts"
 import { changedLines, diffLines } from "../domain/autotest/diffLines.ts"
 import { AutoTestTriage } from "./ai/AutoTestTriage.ts"
-import { AlertChannel, validateAlertRecipients } from "../domain/AlertChannel.ts"
+import { recipientEmails } from "../domain/DeliveryGroup.ts"
 import type { Monitor } from "../domain/Monitor.ts"
 import type { AlertAction } from "../domain/AlertPolicy.ts"
 import { evaluateAlert } from "../domain/AlertPolicy.ts"
@@ -13,9 +13,8 @@ import {
   NotFound,
   NotAuthorized,
   RepositoryError,
-  ValidationError,
 } from "../domain/errors.ts"
-import { AlertChannelRepository } from "./AlertChannelRepository.ts"
+import { DeliveryGroupRepository } from "./DeliveryGroupRepository.ts"
 import { AlertNotificationRepository } from "./AlertNotificationRepository.ts"
 import { Clock } from "./Clock.ts"
 import type { EmailMessage } from "./EmailService.ts"
@@ -23,11 +22,6 @@ import { EmailService } from "./EmailService.ts"
 import { IdGenerator } from "./IdGenerator.ts"
 import { MonitorRepository } from "./MonitorRepository.ts"
 import { PolicyService } from "./PolicyService.ts"
-
-export interface UpdateRecipientsInput {
-  readonly monitorId: string
-  readonly emails: ReadonlyArray<string>
-}
 
 export interface AlertActionResult {
   readonly action: AlertAction
@@ -137,14 +131,6 @@ export const buildTriageUpdateEmail = (monitor: Monitor, triage: Triage): EmailM
 }
 
 export class AlertService extends Context.Service<AlertService, {
-  readonly updateRecipients: (
-    input: UpdateRecipientsInput,
-    actorUserId: string,
-  ) => Effect.Effect<ReadonlyArray<AlertChannel>, ValidationError | NotFound | NotAuthorized | RepositoryError>
-  readonly listRecipients: (
-    monitorId: string,
-    actorUserId: string,
-  ) => Effect.Effect<ReadonlyArray<AlertChannel>, NotFound | NotAuthorized | RepositoryError>
   readonly evaluate: (
     monitor: Monitor,
     result: CheckResult,
@@ -160,7 +146,7 @@ export class AlertService extends Context.Service<AlertService, {
       AlertService,
       Effect.gen(function*() {
         const monitors = yield* MonitorRepository
-        const channelRepo = yield* AlertChannelRepository
+        const deliveryGroups = yield* DeliveryGroupRepository
         const notificationRepo = yield* AlertNotificationRepository
         const email = yield* EmailService
         const policy = yield* PolicyService
@@ -190,36 +176,12 @@ export class AlertService extends Context.Service<AlertService, {
               })),
           )
 
-        const updateRecipients = Effect.fn("AlertService.updateRecipients")(function*(
-          input: UpdateRecipientsInput,
-          actorUserId: string,
-        ) {
-          const opt = yield* monitors.findById(input.monitorId)
-          if (opt._tag === "None" || opt.value.deletedAt !== undefined) {
-            return yield* new NotFound({ resource: "monitor", id: input.monitorId })
-          }
-          yield* policy.require(opt.value.teamId, actorUserId, "write")
-          const emails = yield* validateAlertRecipients(input.emails)
-          const now = yield* clock.now
-          const persisted: Array<AlertChannel> = []
-          for (const recipient of emails) {
-            persisted.push(
-              new AlertChannel({
-                id: yield* ids.generate,
-                monitorId: input.monitorId,
-                email: recipient,
-                createdAt: now,
-              }),
-            )
-          }
-          return yield* channelRepo.replaceAll(input.monitorId, persisted)
-        })
-
         const evaluate = Effect.fn("AlertService.evaluate")(function*(
           monitor: Monitor,
           result: CheckResult,
         ) {
-          const recipients = yield* channelRepo.listByMonitorId(monitor.id)
+          // Everyone in the monitor's delivery groups, once each.
+          const recipients = recipientEmails(yield* deliveryGroups.listForMonitor(monitor.id))
           if (recipients.length === 0) {
             return { action: "none" as const, notifications: [] as ReadonlyArray<AlertNotification> }
           }
@@ -247,14 +209,14 @@ export class AlertService extends Context.Service<AlertService, {
             else pending = fiber
           }
           const recorded: Array<AlertNotification> = []
-          for (const channel of recipients) {
+          for (const recipient of recipients) {
             if (action === "throttled") {
               recorded.push(
                 new AlertNotification({
                   id: yield* ids.generate,
                   monitorId: monitor.id,
                   kind: "down",
-                  recipient: channel.email,
+                  recipient,
                   status: "throttled",
                   sentAt: result.checkedAt,
                 }),
@@ -266,13 +228,13 @@ export class AlertService extends Context.Service<AlertService, {
             const message = kind === "down" && monitor.kind === "auto_test"
               ? buildAutoTestAlertEmail(monitor, result.checkedAt, reason, verdict)
               : buildAlertEmail(monitor, kind, result.checkedAt, reason)
-            const outcome = yield* attempt({ ...message, to: [channel.email] })
+            const outcome = yield* attempt({ ...message, to: [recipient] })
             recorded.push(
               new AlertNotification({
                 id: yield* ids.generate,
                 monitorId: monitor.id,
                 kind,
-                recipient: channel.email,
+                recipient,
                 status: outcome.tag === "sent" ? ("sent" as const) : ("failed" as const),
                 sentAt: result.checkedAt,
                 ...(outcome.tag === "failed" ? { error: outcome.message } : {}),
@@ -288,14 +250,14 @@ export class AlertService extends Context.Service<AlertService, {
               Effect.flatMap((done) => {
                 const update = Option.isSome(done) ? buildTriageUpdateEmail(monitor, done.value) : undefined
                 if (update === undefined) return Effect.void
-                return Effect.forEach(recipients, (channel) =>
+                return Effect.forEach(recipients, (recipient) =>
                   Effect.gen(function*() {
-                    const outcome = yield* attempt({ ...update, to: [channel.email] })
+                    const outcome = yield* attempt({ ...update, to: [recipient] })
                     yield* notificationRepo.create(new AlertNotification({
                       id: yield* ids.generate,
                       monitorId: monitor.id,
                       kind: "update",
-                      recipient: channel.email,
+                      recipient,
                       status: outcome.tag === "sent" ? "sent" : "failed",
                       sentAt: yield* clock.now,
                       ...(outcome.tag === "failed" ? { error: outcome.message } : {}),
@@ -330,16 +292,7 @@ export class AlertService extends Context.Service<AlertService, {
           return yield* notificationRepo.listByMonitorId(monitorId, limit)
         })
 
-        const listRecipients = Effect.fn("AlertService.listRecipients")(function*(monitorId: string, actorUserId: string) {
-          const opt = yield* monitors.findById(monitorId)
-          if (opt._tag === "None" || opt.value.deletedAt !== undefined) {
-            return yield* new NotFound({ resource: "monitor", id: monitorId })
-          }
-          yield* policy.require(opt.value.teamId, actorUserId, "read")
-          return yield* channelRepo.listByMonitorId(monitorId)
-        })
-
-        return AlertService.of({ updateRecipients, listRecipients, evaluate, listHistory })
+        return AlertService.of({ evaluate, listHistory })
       }),
     )
 

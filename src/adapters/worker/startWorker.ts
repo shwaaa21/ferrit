@@ -22,6 +22,8 @@ export const startWorker = async (options: {
   readonly secretsEncryptionKey?: string
   readonly aiProviders?: StartServerOptions["aiProviders"]
   readonly artifacts?: StartServerOptions["artifacts"]
+  /** How alert emails are sent. Default: written to the log. */
+  readonly email?: StartServerOptions["email"]
   /** Serve `GET /healthz` on this port (0 for any free one). */
   readonly healthPort?: number
 }): Promise<WorkerHandle> => {
@@ -30,6 +32,7 @@ export const startWorker = async (options: {
     ...(options.secretsEncryptionKey === undefined ? {} : { secretsEncryptionKey: options.secretsEncryptionKey }),
     ...(options.aiProviders === undefined ? {} : { aiProviders: options.aiProviders }),
     ...(options.artifacts === undefined ? {} : { artifacts: options.artifacts }),
+    ...(options.email === undefined ? {} : { email: options.email }),
   }), options.autoTests))
   // Building the services starts the poll loop.
   await runtime.runPromise(Effect.asVoid(BrowserWorker))

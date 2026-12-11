@@ -1,3 +1,7 @@
+import { DeliveryGroupService } from "../../application/DeliveryGroupService.ts"
+import type { DeliveryGroup } from "../../domain/DeliveryGroup.ts"
+import { DrizzleDeliveryGroupRepositoryLayer } from "../persistence/drizzle/DrizzleDeliveryGroupRepository.ts"
+import { emailLayer, emailOptionsFromEnv, type EmailOptions } from "../email/emailOptions.ts"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { hostname } from "node:os"
 import { BrowserWorker } from "../../application/jobs/BrowserWorker.ts"
@@ -36,10 +40,9 @@ import { TeamAiService } from "../../application/ai/TeamAiService.ts"
 import { AiJobService } from "../../application/ai/AiJobService.ts"
 import { anthropicAdapter } from "../ai/AnthropicLanguageModel.ts"
 import { DrizzleAiSettingsStore } from "../persistence/drizzle/DrizzleAiSettingsStore.ts"
-import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
+import { DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
 import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
 import { AlertService } from "../../application/AlertService.ts"
-import { EmailService } from "../../application/EmailService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
 import { ScriptHistoryService } from "../../application/autotest/ScriptHistoryService.ts"
 import { RecorderService } from "../../application/autotest/RecorderService.ts"
@@ -71,7 +74,7 @@ const ReposLive = Layer.mergeAll(
   DrizzleTeamMemberRepositoryLayer,
   DrizzleMonitorRepositoryLayer,
   DrizzleCheckRepositoryLayer,
-  DrizzleAlertChannelRepositoryLayer,
+  DrizzleDeliveryGroupRepositoryLayer,
   DrizzleAlertNotificationRepositoryLayer,
   DrizzleScriptVersionRepositoryLayer,
   DrizzleTriageRepositoryLayer,
@@ -107,7 +110,7 @@ const workerName = (): string => `${hostname()}-${process.pid}-${Math.random().t
  * Every service the API and the workers use. With a browser runner and an
  * embedded worker, the worker's poll loop starts with the layer.
  */
-type ServiceOptions = Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders" | "artifacts">
+type ServiceOptions = Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders" | "artifacts" | "email">
 
 /** Where screenshots and videos go: S3, a directory, or (none) inline in Postgres. */
 export type ArtifactOptions = { readonly kind: "disk"; readonly directory: string } | ({ readonly kind: "s3" } & S3ArtifactStoreConfig)
@@ -163,12 +166,12 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
     })]
   // AI providers this server can talk to (ADR-020). Add an adapter here to offer another.
   const providers = ModelProviders.layer(options.aiProviders ?? { anthropic: anthropicAdapter() })
-  // Alert emails go to the log until a provider (SES) is wired in (M6).
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, EmailService.layerConsole, ...runner)
+  // Alert emails: Resend when configured, otherwise the log (development).
+  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, emailLayer(options.email), ...runner)
   const allowPrivateNetwork = autoTests?.allowPrivateNetwork === true
   // Each layer below sees the ones before it: policy → monitors and AI →
   // triage → alerts (which ask triage) → the checker (which alerts).
-  const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
+  const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer, DeliveryGroupService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
   const hasKey = options.secretsEncryptionKey !== undefined
   const ai = !hasKey
     ? core
@@ -211,7 +214,7 @@ export const artifactOptionsFromEnv = (env: Readonly<Record<string, string | und
   return { kind: "disk", directory: env["ARTIFACTS_DIR"] ?? ".artifacts" }
 }
 
-export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts"> => {
+export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts" | "email"> => {
   const enabled = !["0", "false", "no"].includes((env["AUTO_TESTS_ENABLED"] ?? "1").trim().toLowerCase())
   const browsers = (env["AUTO_TEST_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
   const max = Number(env["AUTO_TEST_MAX_CONCURRENT_RUNS"] ?? "1")
@@ -232,8 +235,21 @@ export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | und
       }
       : false,
     ...(key !== undefined && key !== "" ? { secretsEncryptionKey: key } : {}),
+    email: emailOptionsFromEnv(env),
   }
 }
+
+/** The strings in a JSON array; anything else is dropped. */
+const stringArray = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+
+/** A delivery group as the API shows it: email destinations as addresses. */
+const groupJson = (group: DeliveryGroup) => ({
+  id: group.id,
+  name: group.name,
+  emails: group.destinations.filter((d) => d.kind === "email").map((d) => d.address),
+  addToNewMonitors: group.addToNewMonitors,
+})
 
 /** Monitor fields shared by create and update, read from a JSON body. */
 const autoTestFields = (body: Record<string, unknown> | undefined) => ({
@@ -341,6 +357,8 @@ export interface StartServerOptions {
   readonly secretsEncryptionKey?: string
   /** Where run screenshots and videos are kept. Without it, screenshots stay in Postgres and videos are dropped. */
   readonly artifacts?: ArtifactOptions
+  /** How email is sent (alerts). Default: written to the log. */
+  readonly email?: EmailOptions
   /** AI provider adapters to offer. Default: Anthropic. Tests pass scripted ones. */
   readonly aiProviders?: Partial<Record<ProviderId, ProviderAdapter>>
 }
@@ -582,12 +600,60 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           payload: history.map((n) => ({ id: n.id, kind: n.kind, recipient: n.recipient, status: n.status, sentAt: DateTime.formatIso(n.sentAt), ...(n.error === undefined ? {} : { error: n.error }) })),
         }
       }
-      if (alertsPath[2] === undefined && (method === "GET" || method === "PUT")) {
-        const channels = method === "GET"
-          ? yield* alerts.listRecipients(id, me.userId)
-          : yield* alerts.updateRecipients({ monitorId: id, emails: Array.isArray(body?.["emails"]) ? body["emails"].filter((e): e is string => typeof e === "string") : [] }, me.userId)
-        return { status: 200, payload: { emails: channels.map((c) => c.email) } }
+    }
+
+    // --- delivery groups (ADR-022) -------------------------------------------------
+    // Team-wide lists of where alerts go; monitors alert every group they use.
+
+    const teamGroupsPath = /^\/api\/teams\/([^/]+)\/delivery-groups$/.exec(url.pathname)
+    if (teamGroupsPath !== null) {
+      const teamId = teamGroupsPath[1] as string
+      const groups = yield* DeliveryGroupService
+      if (method === "GET") {
+        const views = yield* groups.list(teamId, me.userId)
+        return { status: 200, payload: views.map((view) => ({ ...groupJson(view.group), monitorIds: view.monitorIds })) }
       }
+      if (method === "POST") {
+        const created = yield* groups.create({
+          teamId,
+          name: typeof body?.["name"] === "string" ? body["name"] : "",
+          emails: stringArray(body?.["emails"]),
+          addToNewMonitors: body?.["addToNewMonitors"] === true,
+        }, me.userId)
+        return { status: 201, payload: { ...groupJson(created), monitorIds: [] } }
+      }
+    }
+
+    const groupPath = /^\/api\/delivery-groups\/([^/]+)(\/monitors)?$/.exec(url.pathname)
+    if (groupPath !== null) {
+      const groupId = groupPath[1] as string
+      const groups = yield* DeliveryGroupService
+      if (groupPath[2] === "/monitors" && method === "PUT") {
+        yield* groups.setGroupMonitors(groupId, stringArray(body?.["monitorIds"]), me.userId)
+        return { status: 200, payload: { monitorIds: stringArray(body?.["monitorIds"]) } }
+      }
+      if (groupPath[2] === undefined && method === "PATCH") {
+        const updated = yield* groups.update(groupId, {
+          ...(typeof body?.["name"] === "string" ? { name: body["name"] } : {}),
+          ...(Array.isArray(body?.["emails"]) ? { emails: stringArray(body["emails"]) } : {}),
+          ...(typeof body?.["addToNewMonitors"] === "boolean" ? { addToNewMonitors: body["addToNewMonitors"] } : {}),
+        }, me.userId)
+        return { status: 200, payload: groupJson(updated) }
+      }
+      if (groupPath[2] === undefined && method === "DELETE") {
+        yield* groups.delete(groupId, me.userId)
+        return { status: 204 }
+      }
+    }
+
+    const monitorGroupsPath = /^\/api\/monitors\/([^/]+)\/delivery-groups$/.exec(url.pathname)
+    if (monitorGroupsPath !== null && (method === "GET" || method === "PUT")) {
+      const monitorId = monitorGroupsPath[1] as string
+      const groups = yield* DeliveryGroupService
+      const used = method === "GET"
+        ? yield* groups.monitorGroups(monitorId, me.userId)
+        : yield* groups.setMonitorGroups(monitorId, stringArray(body?.["groupIds"]), me.userId)
+      return { status: 200, payload: { groupIds: used.map((g) => g.id) } }
     }
 
     // --- script history and AI triage (docs/auto-tests.md §6.4a) ----------------------
@@ -781,5 +847,7 @@ export const startTestServer = async (overrides: Partial<StartServerOptions> = {
     databaseUrl: requireEnv("DATABASE_URL"),
     secret: requireEnv("BETTER_AUTH_SECRET"),
     ...autoTestOptionsFromEnv(process.env),
+    // Tests never send real email, even with RESEND_API_KEY in .env.
+    email: { kind: "console" },
     ...overrides,
   })

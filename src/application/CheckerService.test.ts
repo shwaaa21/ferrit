@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { DateTime, Effect, Layer, Schedule } from "effect"
 import { Monitor } from "../domain/Monitor.ts"
 import { makeMonitor } from "../domain/Monitor.ts"
-import { AlertChannel } from "../domain/AlertChannel.ts"
-import { AlertChannelRepository } from "./AlertChannelRepository.ts"
+import { DeliveryGroupRepository } from "./DeliveryGroupRepository.ts"
+import { seedRecipients } from "../../test/test-layers/seedRecipients.ts"
 import { AlertNotificationRepository } from "./AlertNotificationRepository.ts"
 import { AlertService } from "./AlertService.ts"
 import { CheckRepository } from "./CheckRepository.ts"
@@ -287,7 +287,7 @@ describe("CheckerService alert integration", () => {
       MonitorRepository.layerInMemory,
       CheckRepository.layerInMemory,
       httpFake.layer,
-      AlertChannelRepository.layerInMemory,
+      DeliveryGroupRepository.layerInMemory,
       AlertNotificationRepository.layerInMemory,
       TeamMemberRepository.layerInMemory,
       emailFake.layer,
@@ -301,19 +301,7 @@ describe("CheckerService alert integration", () => {
     return CheckerService.layerWithOptions({ retryDelayMs: 0 }).pipe(Layer.provideMerge(Alerts))
   }
 
-  const seedChannel = (monitorId: string) =>
-    Effect.gen(function*() {
-      const repo = yield* AlertChannelRepository
-      yield* repo.replaceAll(
-        monitorId,
-        [new AlertChannel({
-          id: `channel-${monitorId}`,
-          monitorId,
-          email: "ops@example.com",
-          createdAt: at("2026-02-01T00:00:00Z"),
-        })],
-      )
-    })
+  const seedChannel = (monitorId: string) => seedRecipients(monitorId, ["ops@example.com"])
 
   it("does not email on first failure", async () => {
     const httpFake = makeFakeHttpChecker()

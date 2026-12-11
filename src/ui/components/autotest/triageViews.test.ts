@@ -4,7 +4,9 @@ import { HtmlServer } from "@effect/ui/html"
 import { Story } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { TriageQuery, type TriageView } from "../../api/history.ts"
-import { AlertSettingsMessage, AlertSettingsNoDeps, parseEmails, SaveAutoApply, SaveRecipients } from "./AlertSettings.ts"
+import { AlertSettingsMessage, AlertSettingsNoDeps, SaveAutoApply, SaveMonitorGroups } from "./AlertSettings.ts"
+import { parseEmails } from "../../lib/emails.ts"
+import { DeliveryGroupsQuery, MonitorDeliveryGroupsQuery, type DeliveryGroupView } from "../../api/deliveryGroups.ts"
 import { ScriptHistoryMessage, ScriptHistoryNoDeps, UndoScript } from "./ScriptHistory.ts"
 import { ApplyTriage, TriageCardMessage, TriageCardNoDeps } from "./TriageCard.ts"
 
@@ -66,24 +68,67 @@ describe("ScriptHistory", () => {
 })
 
 describe("AlertSettings", () => {
+  const groups: ReadonlyArray<DeliveryGroupView> = [
+    { id: "g1", name: "Default", emails: ["owner@example.com"], addToNewMonitors: true, monitorIds: ["m1"] },
+    { id: "g2", name: "On-call", emails: ["ops@example.com", "dev@example.com"], addToNewMonitors: false, monitorIds: [] },
+  ]
+  const props = { monitorId: "m1", teamId: "t1", autoTestSettings: null }
+
   it("reads email addresses from free text", () => {
     expect(parseEmails("Oncall@example.com, you@example.com\nyou@example.com ; ops@example.com")).toEqual(["oncall@example.com", "you@example.com", "ops@example.com"])
   })
 
-  story("saves recipients, and switches auto-apply on without losing other settings", () =>
+  story("turns the team's delivery groups on and off for this monitor", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(AlertSettingsNoDeps, props)
+      s.loaded("groups", groups).loaded("used", ["g1"])
+      s.send(AlertSettingsMessage.ToggledGroup({ groupId: "g2", on: true })).expectExact(SaveMonitorGroups)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { monitorId: "m1", teamId: "t1", groupIds: ["g1", "g2"] })
+      s.resolve(SaveMonitorGroups, AlertSettingsMessage.SucceededSaveGroups())
+      s.loaded("used", ["g1", "g2"])
+      s.send(AlertSettingsMessage.ToggledGroup({ groupId: "g1", on: false })).expectExact(SaveMonitorGroups)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { monitorId: "m1", teamId: "t1", groupIds: ["g2"] })
+      s.resolve(SaveMonitorGroups, AlertSettingsMessage.FailedSaveGroups({ message: "Couldn't save" }))
+      assert.strictEqual(s.model.error, "Couldn't save")
+    }))
+
+  story("switches auto-apply on without losing an auto test's other settings", () =>
     Effect.gen(function*() {
       const settings = { browser: "webkit" as const, device: "mobile" as const, blockRequests: ["ads"] }
-      const s = yield* Story.make(AlertSettingsNoDeps, { monitorId: "m1", autoTestSettings: settings })
-      s.loaded("recipients", ["a@example.com"])
-      s.send(AlertSettingsMessage.UpdatedEmails({ value: "a@example.com, not-an-email" }))
-      s.send(AlertSettingsMessage.SubmittedEmails())
-      assert.strictEqual(s.model.error, "Enter email addresses, separated by commas.")
-      s.send(AlertSettingsMessage.UpdatedEmails({ value: "a@example.com b@example.com" }))
-      s.send(AlertSettingsMessage.SubmittedEmails()).expectExact(SaveRecipients)
-      assert.deepStrictEqual(s.pending[0]?.command.args, { monitorId: "m1", emails: ["a@example.com", "b@example.com"] })
-      s.resolve(SaveRecipients, AlertSettingsMessage.SucceededSaveEmails())
+      const s = yield* Story.make(AlertSettingsNoDeps, { ...props, autoTestSettings: settings })
+      s.loaded("groups", groups).loaded("used", ["g1"])
       s.send(AlertSettingsMessage.ToggledAutoApply({ value: true })).expectExact(SaveAutoApply)
       assert.deepStrictEqual(s.pending[0]?.command.args, { monitorId: "m1", settings: { ...settings, autoApplyFixes: true } })
       s.resolve(SaveAutoApply, AlertSettingsMessage.SucceededAutoApply())
     }))
+
+  const render = (teamGroups: ReadonlyArray<DeliveryGroupView>, used: ReadonlyArray<string>) =>
+    Effect.runPromise(
+      HtmlServer.renderToHtml(
+        Component.provide(AlertSettingsNoDeps, [
+          DeliveryGroupsQuery.toLayer(() => Effect.succeed(teamGroups)),
+          MonitorDeliveryGroupsQuery.toLayer(() => Effect.succeed(used)),
+          // Nothing is clicked here; these only satisfy the component's requirements.
+          SaveMonitorGroups.toLayer(() => Effect.never),
+          SaveAutoApply.toLayer(() => Effect.never),
+        ]),
+        props,
+      ),
+    ).then((out) => out.html)
+
+  it("lists each group with who's in it, ticked when this monitor uses it, and links to manage them", async () => {
+    const html = await render(groups, ["g1"])
+    expect(html).toContain("Default")
+    expect(html).toContain("owner@example.com")
+    expect(html).toContain("On-call")
+    expect(html).toContain("ops@example.com, dev@example.com")
+    expect(html).toMatch(/<input[^>]*name="group-g1"[^>]*checked/)
+    expect(html).not.toMatch(/<input[^>]*name="group-g2"[^>]*checked/)
+    expect(html).toContain('href="/settings?tab=delivery"')
+  })
+
+  it("says when no one would be alerted", async () => {
+    expect(await render(groups, [])).toContain("No one is alerted")
+    expect(await render([], [])).toContain("No delivery groups yet")
+  })
 })

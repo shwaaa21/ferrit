@@ -1,3 +1,4 @@
+import { DeliveryGroupRepository } from "./DeliveryGroupRepository.ts"
 import { Context, Effect, Layer } from "effect"
 import { Monitor, monitorKind, type MonitorKind } from "../domain/Monitor.ts"
 import { computeNextCheckAt, makeMonitor } from "../domain/Monitor.ts"
@@ -81,6 +82,7 @@ export class MonitorService extends Context.Service<MonitorService, {
       const ids = yield* IdGenerator
       // Optional: every script version is kept when a history store is present (docs/auto-tests.md §6.4a).
       const versions = yield* Effect.serviceOption(ScriptVersionRepository)
+      const deliveryGroups = yield* Effect.serviceOption(DeliveryGroupRepository)
 
       const create = Effect.fn("MonitorService.create")(function*(
         input: CreateMonitorInput,
@@ -111,6 +113,11 @@ export class MonitorService extends Context.Service<MonitorService, {
           updatedAt: now,
         })
         yield* monitors.create(monitor)
+        // A new monitor alerts the team's groups marked "Add to new monitors".
+        if (deliveryGroups._tag === "Some") {
+          const defaults = (yield* deliveryGroups.value.listByTeam(input.teamId)).filter((g) => g.addToNewMonitors)
+          if (defaults.length > 0) yield* deliveryGroups.value.setMonitorGroups(monitor.id, defaults.map((g) => g.id))
+        }
         if (versions._tag === "Some" && monitor.script !== undefined) {
           yield* versions.value.append(monitor.id, monitor.script, { kind: "user", userId: actorUserId }, now)
         }

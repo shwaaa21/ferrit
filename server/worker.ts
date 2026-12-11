@@ -23,9 +23,10 @@ const worker = await startWorker({
   autoTests: options.autoTests,
   ...(options.secretsEncryptionKey === undefined ? {} : { secretsEncryptionKey: options.secretsEncryptionKey }),
   ...(options.artifacts === undefined ? {} : { artifacts: options.artifacts }),
+  ...(options.email === undefined ? {} : { email: options.email }),
   ...(process.env["WORKER_HEALTH_PORT"] === undefined ? {} : { healthPort: Number(process.env["WORKER_HEALTH_PORT"]) }),
 })
-console.log(`[ferrit] browser worker started (${options.autoTests.maxConcurrentRuns ?? 1} at once)`)
+console.log(`[ferrit] browser worker started (${options.autoTests.maxConcurrentRuns ?? 1} at once; alert email ${options.email?.kind === "resend" ? "via Resend" : "to the log"})`)
 
 // A bug that escapes every handler: log it and exit, so the supervisor
 // (Docker, systemd, ECS) restarts a clean process. Its jobs go back on the

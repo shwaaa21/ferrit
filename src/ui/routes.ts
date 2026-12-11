@@ -18,7 +18,7 @@ export type MonitorTab = typeof MonitorTab.Type
 export const NewAutoTestTab = Schema.Literals(["describe", "record", "script", "settings"])
 export type NewAutoTestTab = typeof NewAutoTestTab.Type
 
-export const SettingsTab = Schema.Literals(["secrets", "ai", "runner"])
+export const SettingsTab = Schema.Literals(["secrets", "delivery", "ai", "runner"])
 export type SettingsTab = typeof SettingsTab.Type
 
 // Tabs live in the URL like the list's filters: a tab can be linked to, Back

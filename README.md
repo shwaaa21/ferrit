@@ -52,10 +52,12 @@ one commit SHA. Upgrade them together on purpose; see `AGENTS.md` and ADR-017.
   URL), 7-day uptime %, p50/p95 latency and a recent-checks sparkline. Auto test
   monitors are marked in the list.
 
-**Not yet:** AI authoring, recording and fix suggestions (J6–J9), alert emails (the rules exist and are tested, but nothing triggers or
-sends them), a monitor detail page with check history, a "check now" button in the
-UI, the 30-day cleanup of old results, and any deployed scheduler: checks run only
-while the local API is running. See the Status table in `docs/roadmap.md`.
+**Alert email** goes through Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set
+(on the API and every worker), and to the log otherwise.
+
+**Not yet:** a deployed scheduler (checks run only while the API is running), email
+verification at sign-up, team invites, and rate limits on sign-in and sign-up. See the
+Status table in `docs/roadmap.md`.
 
 To watch a check happen: `pnpm db:up && pnpm db:migrate`, start `pnpm dev:api` and
 `pnpm dev`, sign up, and add a monitor with a 1-minute interval. Its badge turns Up

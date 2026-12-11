@@ -8,20 +8,21 @@ import { tokens } from "../../tokens.stylex.ts"
 import { ApiError } from "../../api/client.ts"
 import { MonitorDetailQuery } from "../../api/autoTestQueries.ts"
 import { AutoTestSettingsSchema, updateMonitor } from "../../api/autoTests.ts"
-import { AlertRecipientsQuery, saveRecipients } from "../../api/history.ts"
-import { Button } from "../ui/button.ts"
+import { DeliveryGroupsQuery, MonitorDeliveryGroupsQuery, setMonitorGroups } from "../../api/deliveryGroups.ts"
+import { AppRoute } from "../../routes.ts"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.ts"
 import { fieldStyles } from "../fieldStyles.ts"
 
-// Alerts for one monitor (M4): who gets an email when it fails twice in a row
-// and when it recovers. For auto tests, also whether an AI fix that passes two
-// test runs is applied without waiting for approval (docs/auto-tests.md §6.4a).
+// Alerts for one monitor (M4, ADR-022): which of the team's delivery groups get
+// an email when it fails twice in a row and when it recovers. Who is in each
+// group is managed in Settings → Delivery groups. For auto tests, also whether
+// an AI fix that passes two test runs is applied without waiting for approval
+// (docs/auto-tests.md §6.4a).
 
 export const AlertSettingsMessage = UiSchema.TaggedEnum({
-  UpdatedEmails: { value: Schema.String },
-  SubmittedEmails: {},
-  SucceededSaveEmails: {},
-  FailedSaveEmails: { message: Schema.String },
+  ToggledGroup: { groupId: Schema.String, on: Schema.Boolean },
+  SucceededSaveGroups: {},
+  FailedSaveGroups: { message: Schema.String },
   ToggledAutoApply: { value: Schema.Boolean },
   SucceededAutoApply: {},
   FailedAutoApply: { message: Schema.String },
@@ -30,16 +31,17 @@ export type AlertSettingsMessage = typeof AlertSettingsMessage.Type
 
 const messageOf = (cause: unknown, fallback: string): string => cause instanceof ApiError ? cause.message : fallback
 
-export class SaveRecipients extends Command.Service<SaveRecipients>()("alerts/SaveRecipients", {
-  args: { monitorId: Schema.String, emails: Schema.Array(Schema.String) },
+export class SaveMonitorGroups extends Command.Service<SaveMonitorGroups>()("alerts/SaveMonitorGroups", {
+  args: { monitorId: Schema.String, teamId: Schema.String, groupIds: Schema.Array(Schema.String) },
   success: AlertSettingsMessage,
 }) {
-  static readonly layer = this.toLayer(({ monitorId, emails }) =>
-    Effect.tryPromise({ try: () => saveRecipients(monitorId, emails), catch: (cause) => cause }).pipe(
-      Effect.tap(() => AlertRecipientsQuery.invalidate({ monitorId })),
+  static readonly layer = this.toLayer(({ monitorId, teamId, groupIds }) =>
+    Effect.tryPromise({ try: () => setMonitorGroups(monitorId, groupIds), catch: (cause) => cause }).pipe(
+      // Both views of the link: this monitor's groups, and each group's monitors.
+      Effect.tap(() => Effect.andThen(MonitorDeliveryGroupsQuery.invalidate({ monitorId }), DeliveryGroupsQuery.invalidate({ teamId }))),
       Effect.match({
-        onSuccess: () => AlertSettingsMessage.SucceededSaveEmails(),
-        onFailure: (cause) => AlertSettingsMessage.FailedSaveEmails({ message: messageOf(cause, "Couldn't save the recipients") }),
+        onSuccess: () => AlertSettingsMessage.SucceededSaveGroups(),
+        onFailure: (cause) => AlertSettingsMessage.FailedSaveGroups({ message: messageOf(cause, "Couldn't save the delivery groups") }),
       }),
     )
   )
@@ -61,67 +63,93 @@ export class SaveAutoApply extends Command.Service<SaveAutoApply>()("alerts/Save
 }
 
 const styles = stylex.create({
-  form: { display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 },
-  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  textarea: { minHeight: 72, resize: "vertical", lineHeight: 1.5 },
-  muted: { margin: 0, fontSize: "0.8125rem", color: tokens.fgMuted, textWrap: "pretty" },
-  saved: { margin: 0, fontSize: "0.8125rem", color: tokens.successText },
+  body: { display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 },
+  groups: { margin: 0, padding: 0, borderWidth: 0, display: "flex", flexDirection: "column", gap: 10 },
+  group: { display: "flex", alignItems: "flex-start", gap: 10, fontSize: "0.875rem", color: tokens.fg, cursor: "pointer" },
+  groupText: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 },
+  muted: { margin: 0, fontSize: "0.8125rem", color: tokens.fgMuted, textWrap: "pretty", overflowWrap: "anywhere" },
+  warning: { margin: 0, fontSize: "0.8125rem", color: tokens.warningText },
+  link: { color: tokens.accentText, fontSize: "0.8125rem", fontWeight: 600 },
   check: { display: "flex", alignItems: "flex-start", gap: 10, marginTop: 8, paddingTop: 16, borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: tokens.border, fontSize: "0.875rem", color: tokens.fg, cursor: "pointer" },
   box: { marginTop: 3, width: 16, height: 16, accentColor: tokens.accentSolid, flexShrink: 0 },
 })
-
-/** Email addresses from free text: commas, spaces or new lines between them. */
-export const parseEmails = (text: string): ReadonlyArray<string> =>
-  [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter((e) => e !== ""))]
 
 export const AlertSettingsNoDeps = Html.component({
   name: "AlertSettings",
   props: Schema.Struct({
     monitorId: Schema.String,
+    teamId: Schema.String,
     /** For auto tests: their settings, to switch auto-apply on or off. */
     autoTestSettings: Schema.NullOr(AutoTestSettingsSchema),
   }),
-  model: Schema.Struct({ emails: Schema.NullOr(Schema.String), error: Schema.NullOr(Schema.String), saved: Schema.Boolean }),
+  model: Schema.Struct({ error: Schema.NullOr(Schema.String) }),
   message: AlertSettingsMessage,
-  queries: { recipients: { query: AlertRecipientsQuery, args: ({ props }) => ({ monitorId: props.monitorId }) } },
+  queries: {
+    groups: { query: DeliveryGroupsQuery, args: ({ props }) => ({ teamId: props.teamId }) },
+    used: { query: MonitorDeliveryGroupsQuery, args: ({ props }) => ({ monitorId: props.monitorId }) },
+  },
 }).make({
-  init: () => ({ emails: null, error: null, saved: false }),
+  init: () => ({ error: null }),
   update: {
-    UpdatedEmails: ($, { value }) => $.evolve({ emails: value, saved: false }),
-    SubmittedEmails: ($) => {
-      const saved = AsyncResult.isSuccess($.queries.recipients) ? $.queries.recipients.value.join(", ") : ""
-      const emails = parseEmails($.model.emails ?? saved)
-      if (emails.some((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) return $.evolve({ error: "Enter email addresses, separated by commas." })
-      return $.evolve({ error: null }).run(SaveRecipients.make({ monitorId: $.props.monitorId, emails }))
+    ToggledGroup: ($, { groupId, on }) => {
+      if (!AsyncResult.isSuccess($.queries.used)) return $.model
+      const current = $.queries.used.value
+      const groupIds = on ? [...current.filter((id) => id !== groupId), groupId] : current.filter((id) => id !== groupId)
+      return $.evolve({ error: null }).run(SaveMonitorGroups.make({ monitorId: $.props.monitorId, teamId: $.props.teamId, groupIds }))
     },
-    SucceededSaveEmails: ($) => $.evolve({ emails: null, error: null, saved: true }),
-    FailedSaveEmails: ($, { message }) => $.evolve({ error: message }),
+    SucceededSaveGroups: ($) => $.evolve({ error: null }),
+    FailedSaveGroups: ($, { message }) => $.evolve({ error: message }),
     ToggledAutoApply: ($, { value }) =>
       $.props.autoTestSettings === null ? $.model : $.evolve({ error: null }).run(SaveAutoApply.make({ monitorId: $.props.monitorId, settings: { ...$.props.autoTestSettings, autoApplyFixes: value } })),
     SucceededAutoApply: ($) => $.evolve({ error: null }),
     FailedAutoApply: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) => {
-    const query = h.queries.recipients
-    const saved = AsyncResult.isSuccess(query) ? query.value.join(", ") : ""
-    const saving = h.isRunning(SaveRecipients)
+    const groups = h.queries.groups
+    const used = h.queries.used
+    const saving = h.isRunning(SaveMonitorGroups)
     const settings = h.props.autoTestSettings
+    const manage = sx(h.a.attr("href", AppRoute.Settings.href({ search: { tab: "delivery" } })), styles.link)
+
+    const groupList = (() => {
+      if (!AsyncResult.isSuccess(groups) || !AsyncResult.isSuccess(used)) {
+        const failed = groups._tag === "Failure" || used._tag === "Failure"
+        return sx(h.p.attr("role", failed ? "alert" : "status"), failed ? fieldStyles.error : styles.muted).children(
+          failed ? "Couldn't load the delivery groups." : "Loading…",
+        )
+      }
+      if (groups.value.length === 0) {
+        return sx(h.p, styles.muted).children("No delivery groups yet. ", manage.children("Create one in Settings → Delivery groups"), ".")
+      }
+      const chosen = new Set(used.value)
+      return [
+        sx(h.fieldset.attr("aria-label", "Delivery groups"), styles.groups).children(
+          ...groups.value.map((group) =>
+            sx(h.label.key(group.id), styles.group).children(
+              sx(h.input.attr("type", "checkbox").attr("name", `group-${group.id}`).checked(chosen.has(group.id)).disabled(saving)
+                .on("change", (payload) => AlertSettingsMessage.ToggledGroup({ groupId: group.id, on: payload.checked })), styles.box),
+              sx(h.span, styles.groupText).children(
+                h.strong.children(group.name),
+                sx(h.span, styles.muted).children(group.emails.length === 0 ? "No one in this group yet" : group.emails.join(", ")),
+              ),
+            )
+          ),
+        ),
+        chosen.size === 0
+          ? sx(h.p.attr("role", "status"), styles.warning).children("No one is alerted when this monitor fails. Tick a group above.")
+          : null,
+        sx(h.p, styles.muted).children(manage.children("Manage delivery groups"), " to change who's in each group."),
+      ]
+    })()
+
     return Card(h).children(
       CardHeader(h).children(
         CardTitle(h).children("Alerts"),
-        CardDescription(h).children("Who gets an email when this fails twice in a row, and when it recovers."),
+        CardDescription(h).children("Which delivery groups get an email when this fails twice in a row, and when it recovers."),
       ),
       CardContent(h).children(
-        sx(h.form.attr("novalidate", "true").attr("aria-label", "Alert recipients").on("submit", () => AlertSettingsMessage.SubmittedEmails()), styles.form).children(
-          sx(h.label, fieldStyles.label).children(
-            "Email to",
-            sx(h.textarea.attr("name", "emails").attr("placeholder", "oncall@example.com, you@example.com").attr("autocomplete", "email").attr("spellcheck", "false")
-              .value(model.emails ?? saved).on("input", (payload) => AlertSettingsMessage.UpdatedEmails({ value: payload.value })), fieldStyles.input, styles.textarea),
-          ),
-          sx(h.div, styles.actions).children(
-            Button(h, { type: "submit", disabled: saving }).children(saving ? "Saving…" : "Save recipients"),
-            model.saved ? sx(h.p.attr("role", "status"), styles.saved).children("Saved.") : null,
-          ),
+        sx(h.div, styles.body).children(
+          groupList,
           settings === null
             ? null
             : sx(h.label, styles.check).children(
@@ -142,4 +170,4 @@ export const AlertSettingsNoDeps = Html.component({
   },
 })
 
-export const AlertSettings = Component.provide(AlertSettingsNoDeps, [SaveRecipients.layer, SaveAutoApply.layer, AlertRecipientsQuery.layer])
+export const AlertSettings = Component.provide(AlertSettingsNoDeps, [SaveMonitorGroups.layer, SaveAutoApply.layer, DeliveryGroupsQuery.layer, MonitorDeliveryGroupsQuery.layer])

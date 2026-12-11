@@ -182,7 +182,9 @@ describe("AI authoring over HTTP", { timeout: 60_000 }, () => {
       body: { kind: "auto_test", name: "Sign in", script: staleScript(), intervalMinutes: 5, autoTestSettings: { browser: "chromium", device: "desktop" } },
     })
     const monitorId = (created.body as { id: string }).id
-    expect((await api(cookie, `/api/monitors/${monitorId}/alerts`, { method: "PUT", body: { emails: ["oncall@example.com"] } })).body).toEqual({ emails: ["oncall@example.com"] })
+    // Alerts go to one on-call address only (not the team's Default group).
+    const onCall = (await api(cookie, `/api/teams/${teamId}/delivery-groups`, { method: "POST", body: { name: "On-call", emails: ["oncall@example.com"], addToNewMonitors: false } })).body as { id: string }
+    expect((await api(cookie, `/api/monitors/${monitorId}/delivery-groups`, { method: "PUT", body: { groupIds: [onCall.id] } })).body).toEqual({ groupIds: [onCall.id] })
 
     // First failure: no alert yet. Second: triage runs, then the down alert goes out.
     await api(cookie, `/api/monitors/${monitorId}/check`, { method: "POST" })

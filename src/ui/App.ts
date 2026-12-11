@@ -19,6 +19,7 @@ import { NewAutoTestPage } from "./routes/NewAutoTestPage.ts"
 import { SecretsSettings } from "./components/autotest/SecretsSettings.ts"
 import { RunnerSettings } from "./components/autotest/RunnerSettings.ts"
 import { AiSettings } from "./components/autotest/AiSettings.ts"
+import { DeliveryGroupsSettings } from "./components/alerts/DeliveryGroupsSettings.ts"
 import { PageTabs } from "./components/ui/tabs.ts"
 import { AppNavigation, AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
@@ -363,6 +364,7 @@ export const AppNoDeps = Html.component({
               active: route.search.tab,
               tabs: [
                 { id: "secrets", label: "Secrets", href: AppRoute.Settings.href({ search: { tab: "secrets" } }) },
+                { id: "delivery", label: "Delivery groups", href: AppRoute.Settings.href({ search: { tab: "delivery" } }) },
                 { id: "ai", label: "AI", href: AppRoute.Settings.href({ search: { tab: "ai" } }) },
                 { id: "runner", label: "Test runner", href: AppRoute.Settings.href({ search: { tab: "runner" } }) },
               ],
@@ -371,6 +373,8 @@ export const AppNoDeps = Html.component({
               ? RunnerSettings(h, { props: {} })
               : route.search.tab === "ai"
               ? AiSettings(h, { props: { teamId: activeTeamId } })
+              : route.search.tab === "delivery"
+              ? DeliveryGroupsSettings(h, { props: { teamId: activeTeamId, monitors: teamMonitors.map((m) => ({ id: m.id, name: m.name })) } })
               : SecretsSettings(h, { props: { teamId: activeTeamId } }),
           ],
           NotFound: () => [
