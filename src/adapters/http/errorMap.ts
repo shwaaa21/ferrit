@@ -56,6 +56,15 @@ export const toHttpError = (error: unknown): HttpError => {
         status: 503,
         body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The demo is busy. Try again in a minute." },
       }
+    case "DemoRateLimited":
+      return {
+        status: 429,
+        body: {
+          tag: error._tag,
+          message: typeof error["message"] === "string" ? error["message"] : "Too many demo runs. Try again later.",
+          ...(typeof error["retryAfterSeconds"] === "number" ? { retryAfterSeconds: error["retryAfterSeconds"] } : {}),
+        },
+      }
     case "RunnerError":
       // Ferrit's own runner failed (not the monitored site); the message is ours, not a cause.
       return {

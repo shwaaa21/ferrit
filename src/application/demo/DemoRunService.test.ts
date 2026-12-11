@@ -13,6 +13,8 @@ import { TeamServiceLive } from "../TeamService.ts"
 import { GuestRunNotClaimable, RepositoryError } from "../../domain/errors.ts"
 import { newGuestRun } from "../../domain/demo/GuestRun.ts"
 import { GuestRunRepository } from "./GuestRunRepository.ts"
+import { DemoBrowserRunner } from "./DemoBrowserRunner.ts"
+import { RateLimiter } from "../RateLimiter.ts"
 import {
   DEMO_ACTION_TIMEOUT_MS,
   DEMO_NAVIGATION_TIMEOUT_MS,
@@ -38,7 +40,8 @@ const makeLayer = (
     guestRunRepository,
     Clock.layerFixed("2026-12-11T10:00:00.000Z"),
     IdGenerator.layerDeterministic,
-    runner.layer,
+    DemoBrowserRunner.fromRunner(runner.layer),
+    RateLimiter.layerInMemory.pipe(Layer.provide(Clock.layerFixed("2026-12-11T10:00:00.000Z"))),
   )
   const provided = Layer.mergeAll(TeamServiceLive, PolicyService.layer).pipe(Layer.provideMerge(deps))
   const monitorService = MonitorService.layer.pipe(Layer.provideMerge(provided))
@@ -99,7 +102,7 @@ describe("DemoRunService.createRun", () => {
     const result = await Effect.runPromise(
       Effect.gen(function*() {
         const demo = yield* DemoRunService
-        const view = yield* demo.createRun({ script, visitorId: "visitor-1" })
+        const view = yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" })
         const runs = yield* GuestRunRepository
         const stored = yield* runs.findByClaimToken(view.token)
         return { view, stored }
@@ -118,7 +121,7 @@ describe("DemoRunService.createRun", () => {
     await Effect.runPromise(
       Effect.gen(function*() {
         const demo = yield* DemoRunService
-        return yield* demo.createRun({ script, visitorId: "visitor-1" })
+        return yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" })
       }).pipe(Effect.provide(makeLayer(runner))),
     )
     const options = runner.calls[0]?.options
@@ -141,9 +144,9 @@ describe("DemoRunService.createRun", () => {
         )
         return yield* Effect.gen(function*() {
           const demo = yield* DemoRunService
-          const first = yield* Effect.forkChild(demo.createRun({ script, visitorId: "visitor-1" }))
+          const first = yield* Effect.forkChild(demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" }))
           yield* Deferred.await(started)
-          const busy = yield* demo.createRun({ script, visitorId: "visitor-2" }).pipe(Effect.flip)
+          const busy = yield* demo.createRun({ script, visitorId: "visitor-2", clientKey: "203.0.113.8" }).pipe(Effect.flip)
           yield* Deferred.succeed(finish, undefined)
           const firstView = yield* Fiber.join(first)
           return { busy, firstStatus: firstView.result.status }
@@ -159,10 +162,59 @@ describe("DemoRunService.createRun", () => {
     const error = await Effect.runPromise(
       Effect.gen(function*() {
         const demo = yield* DemoRunService
-        return yield* demo.createRun({ script, visitorId: "visitor-1" }).pipe(Effect.flip)
+        return yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" }).pipe(Effect.flip)
       }).pipe(Effect.provide(makeLayer(runner, { hardTimeoutMs: 10 }))),
     )
     expect(error._tag).toBe("RunnerError")
+  })
+
+  it("runs guest scripts on the demo's own runner, never the one saved monitors use", async () => {
+    const monitorsRunner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed)))
+    const demoRunner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed)))
+    // Both are present, as on the server: the saved monitors' BrowserRunner and the demo's.
+    const layer = makeLayer(demoRunner).pipe(Layer.provideMerge(monitorsRunner.layer))
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const demo = yield* DemoRunService
+        return yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" })
+      }).pipe(Effect.provide(layer)),
+    )
+    expect(demoRunner.calls).toHaveLength(1)
+    expect(monitorsRunner.calls).toHaveLength(0)
+  })
+
+  it("limits runs per client address, saying when to try again, without affecting other addresses", async () => {
+    const runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed)))
+    const result = await Effect.runPromise(
+      Effect.gen(function*() {
+        const demo = yield* DemoRunService
+        const run = (clientKey: string, visitorId: string) => demo.createRun({ script, visitorId, clientKey })
+        yield* run("203.0.113.7", "visitor-1")
+        // A new cookie doesn't buy a new allowance: the limit is per address.
+        yield* run("203.0.113.7", "visitor-2")
+        const limited = yield* run("203.0.113.7", "visitor-3").pipe(Effect.flip)
+        const otherAddress = yield* run("198.51.100.4", "visitor-4")
+        return { limited, otherAddress }
+      }).pipe(Effect.provide(makeLayer(runner, { runsPerClientPerHour: 2 }))),
+    )
+    expect(result.limited._tag).toBe("DemoRateLimited")
+    if (result.limited._tag !== "DemoRateLimited") throw new Error("expected DemoRateLimited")
+    expect(result.limited.retryAfterSeconds).toBe(3600)
+    expect(result.otherAddress.result.status).toBe("passed")
+    expect(runner.calls).toHaveLength(3)
+  })
+
+  it("doesn't count a script that never reached the browser against the limit", async () => {
+    const runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed)))
+    const view = await Effect.runPromise(
+      Effect.gen(function*() {
+        const demo = yield* DemoRunService
+        yield* demo.createRun({ script: 'Click "Search"', visitorId: "visitor-1", clientKey: "203.0.113.7" }).pipe(Effect.flip)
+        yield* demo.createRun({ script: 'Click "Search"', visitorId: "visitor-1", clientKey: "203.0.113.7" }).pipe(Effect.flip)
+        return yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" })
+      }).pipe(Effect.provide(makeLayer(runner, { runsPerClientPerHour: 1 }))),
+    )
+    expect(view.result.status).toBe("passed")
   })
 
   it("rejects a script with a parse error before opening a browser", async () => {
@@ -171,7 +223,7 @@ describe("DemoRunService.createRun", () => {
     const error = await Effect.runPromise(
       Effect.gen(function*() {
         const demo = yield* DemoRunService
-        return yield* demo.createRun({ script: 'Click "Search"', visitorId: "visitor-1" }).pipe(Effect.flip)
+        return yield* demo.createRun({ script: 'Click "Search"', visitorId: "visitor-1", clientKey: "203.0.113.7" }).pipe(Effect.flip)
       }).pipe(Effect.provide(Layer_)),
     )
     expect(error._tag).toBe("ValidationError")
@@ -186,6 +238,7 @@ describe("DemoRunService.createRun", () => {
       GuestRunRepository.layerInMemory,
       Clock.layerFixed("2026-12-11T10:00:00.000Z"),
       IdGenerator.layerDeterministic,
+      RateLimiter.layerInMemory.pipe(Layer.provide(Clock.layerFixed("2026-12-11T10:00:00.000Z"))),
     )
     const provided = Layer.mergeAll(TeamServiceLive, PolicyService.layer).pipe(Layer.provideMerge(deps))
     const monitorService = MonitorService.layer.pipe(Layer.provideMerge(provided))
@@ -193,7 +246,7 @@ describe("DemoRunService.createRun", () => {
     const error = await Effect.runPromise(
       Effect.gen(function*() {
         const demo = yield* DemoRunService
-        return yield* demo.createRun({ script, visitorId: "visitor-1" }).pipe(Effect.flip)
+        return yield* demo.createRun({ script, visitorId: "visitor-1", clientKey: "203.0.113.7" }).pipe(Effect.flip)
       }).pipe(Effect.provide(LayerWithoutRunner)),
     )
     expect(error._tag).toBe("ValidationError")

@@ -54,6 +54,17 @@ and leaves them to the workers. Keep its own `AUTO_TESTS_ENABLED=1` for now:
 "Describe it", "Suggest a fix" and the recorder still use a browser in the API
 process.
 
+The `/demo` playground's guest runs also happen on the **API server**, on a
+browser runner of their own (its own Chromium and slots, separate from the
+`AUTO_TEST_MAX_CONCURRENT_RUNS` ones), so they never hold up saved monitors.
+Settings for the API server:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEMO_MAX_CONCURRENT_RUNS` | `1` | Guest runs at once. Others are told the demo is busy (503) rather than queued. Budget about 1 GB of memory per run on top of the API's own. |
+| `DEMO_RUNS_PER_IP_PER_HOUR` | `10` | Guest runs one client address may start in an hour (IPv6 counted per /64). Past it the API answers 429 with `retryAfterSeconds`. Counted per API server. |
+| `TRUSTED_PROXY_HOPS` | `0` | How many proxies of yours sit in front of the API. With `0` the socket's address is used and `X-Forwarded-For` is ignored; behind one load balancer, set `1`. Never set it higher than the proxies you run, or clients can choose their own address. |
+
 ## Option A: Docker (recommended)
 
 The image is `docker/worker.Dockerfile`: Node 24 on Debian 12, the browsers

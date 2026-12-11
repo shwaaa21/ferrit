@@ -45,6 +45,12 @@ export class DemoBusy extends Schema.TaggedError<DemoBusy>()("DemoBusy", {
   message: Schema.String,
 }) {}
 
+/** One client address has used its /demo runs for now; it may run again after `retryAfterSeconds`. */
+export class DemoRateLimited extends Schema.TaggedError<DemoRateLimited>()("DemoRateLimited", {
+  message: Schema.String,
+  retryAfterSeconds: Schema.Int,
+}) {}
+
 export class CheckError extends Schema.TaggedError<CheckError>()("CheckError", {
   kind: Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch"]),
   message: Schema.String,

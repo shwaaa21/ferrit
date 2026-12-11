@@ -41,6 +41,9 @@ import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } fro
 import { DrizzleGuestRunRepositoryLayer } from "../persistence/drizzle/DrizzleGuestRunRepository.ts"
 import { DemoRunService } from "../../application/demo/DemoRunService.ts"
 import { demoCookieHeader, readDemoVisitor } from "./demoCookie.ts"
+import { clientAddress } from "./clientAddress.ts"
+import { DemoBrowserRunner } from "../../application/demo/DemoBrowserRunner.ts"
+import { RateLimiter } from "../../application/RateLimiter.ts"
 import { AlertService } from "../../application/AlertService.ts"
 import { EmailService } from "../../application/EmailService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
@@ -102,6 +105,15 @@ export interface AutoTestServerOptions {
   readonly maxRunsPerBrowser?: number
   /** The most one job may take before it's stopped. Default 10 minutes. */
   readonly jobTimeoutMs?: number
+  /** The /demo playground's guest runs, which use a browser runner of their own. */
+  readonly demo?: DemoServerOptions
+}
+
+export interface DemoServerOptions {
+  /** Guest runs at once, on the demo's own runner (its own browser, its own slots). Default 1. */
+  readonly maxConcurrentRuns?: number
+  /** Runs one client address may start in an hour. Default 10. */
+  readonly runsPerClientPerHour?: number
 }
 
 /** A name for this process's worker in the queue: host, process and a random suffix. */
@@ -165,16 +177,39 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
       ...(autoTests.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: autoTests.maxConcurrentRuns } : {}),
       ...(autoTests.maxRunsPerBrowser !== undefined ? { maxRunsPerBrowser: autoTests.maxRunsPerBrowser } : {}),
     })]
+  // The playground's own runner: a separate instance (its own browser process
+  // and slots), so guest runs never hold a slot saved monitors need. Browsers
+  // start on the first guest run, so an unused playground costs nothing.
+  const demoRunner = autoTests === undefined
+    ? []
+    : [DemoBrowserRunner.fromRunner(PlaywrightBrowserRunner.layer({
+      browsers: ["chromium"],
+      maxConcurrentRuns: autoTests.demo?.maxConcurrentRuns ?? 1,
+      ...(autoTests.maxRunsPerBrowser !== undefined ? { maxRunsPerBrowser: autoTests.maxRunsPerBrowser } : {}),
+    }))]
   // AI providers this server can talk to (ADR-020). Add an adapter here to offer another.
   const providers = ModelProviders.layer(options.aiProviders ?? { anthropic: anthropicAdapter() })
   // Alert emails go to the log until a provider (SES) is wired in (M6).
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, EmailService.layerConsole, ...runner)
+  const deps = Layer.mergeAll(
+    repos,
+    Clock.layerLive,
+    IdGenerator.layerUuid,
+    HttpChecker.layerLive,
+    providers,
+    EmailService.layerConsole,
+    RateLimiter.layerInMemory.pipe(Layer.provide(Clock.layerLive)),
+    ...runner,
+    ...demoRunner,
+  )
   const allowPrivateNetwork = autoTests?.allowPrivateNetwork === true
   // Each layer below sees the ones before it: policy → monitors and AI →
   // triage → alerts (which ask triage) → the checker (which alerts).
   const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
-  // The /demo playground runs on the same real runner; no runner means it politely says so.
-  const demo = DemoRunService.layer({ allowPrivateNetwork }).pipe(Layer.provideMerge(core))
+  // The /demo playground runs on real browsers (its own runner); no runner means it politely says so.
+  const demo = DemoRunService.layer({
+    allowPrivateNetwork,
+    ...(autoTests?.demo?.runsPerClientPerHour === undefined ? {} : { runsPerClientPerHour: autoTests.demo.runsPerClientPerHour }),
+  }).pipe(Layer.provideMerge(core))
   const hasKey = options.secretsEncryptionKey !== undefined
   const ai = !hasKey
     ? demo
@@ -217,7 +252,7 @@ export const artifactOptionsFromEnv = (env: Readonly<Record<string, string | und
   return { kind: "disk", directory: env["ARTIFACTS_DIR"] ?? ".artifacts" }
 }
 
-export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts"> => {
+export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts" | "trustedProxyHops"> => {
   const enabled = !["0", "false", "no"].includes((env["AUTO_TESTS_ENABLED"] ?? "1").trim().toLowerCase())
   const browsers = (env["AUTO_TEST_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
   const max = Number(env["AUTO_TEST_MAX_CONCURRENT_RUNS"] ?? "1")
@@ -235,8 +270,13 @@ export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | und
         ...positiveInt(env, "WORKER_MAX_RUNS_PER_BROWSER", (maxRunsPerBrowser) => ({ maxRunsPerBrowser })),
         ...positiveInt(env, "WORKER_JOB_TIMEOUT_SECONDS", (seconds) => ({ jobTimeoutMs: seconds * 1000 })),
         allowPrivateNetwork: ["1", "true", "yes"].includes((env["AUTO_TESTS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
+        demo: {
+          ...positiveInt(env, "DEMO_MAX_CONCURRENT_RUNS", (maxConcurrentRuns) => ({ maxConcurrentRuns })),
+          ...positiveInt(env, "DEMO_RUNS_PER_IP_PER_HOUR", (runsPerClientPerHour) => ({ runsPerClientPerHour })),
+        },
       }
       : false,
+    ...positiveInt(env, "TRUSTED_PROXY_HOPS", (trustedProxyHops) => ({ trustedProxyHops })),
     ...(key !== undefined && key !== "" ? { secretsEncryptionKey: key } : {}),
   }
 }
@@ -347,6 +387,13 @@ export interface StartServerOptions {
   readonly secretsEncryptionKey?: string
   /** Where run screenshots and videos are kept. Without it, screenshots stay in Postgres and videos are dropped. */
   readonly artifacts?: ArtifactOptions
+  /**
+   * Proxies of ours in front of this server (a load balancer, a CDN). The
+   * client's address for rate limits is read that many entries back in
+   * X-Forwarded-For. Default 0: the socket's address, and X-Forwarded-For
+   * is ignored, since a client can send any value in it.
+   */
+  readonly trustedProxyHops?: number
   /** AI provider adapters to offer. Default: Anthropic. Tests pass scripted ones. */
   readonly aiProviders?: Partial<Record<ProviderId, ProviderAdapter>>
 }
@@ -420,7 +467,12 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       const visitor = readDemoVisitor(req.headers["cookie"])
       const visitorId = visitor ?? crypto.randomUUID()
       const demo = yield* DemoRunService
-      const view = yield* demo.createRun({ script: String(demoBody?.["script"] ?? ""), visitorId })
+      const forwardedFor = req.headers["x-forwarded-for"]
+      const clientKey = clientAddress({
+        remoteAddress: req.socket.remoteAddress,
+        forwardedFor: Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor,
+      }, options.trustedProxyHops ?? 0)
+      const view = yield* demo.createRun({ script: String(demoBody?.["script"] ?? ""), visitorId, clientKey })
       return {
         status: 201,
         payload: {

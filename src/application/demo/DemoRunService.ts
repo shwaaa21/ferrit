@@ -10,6 +10,7 @@ import {
 } from "../../domain/demo/GuestRun.ts"
 import {
   DemoBusy,
+  DemoRateLimited,
   GuestRunNotClaimable,
   RunnerError,
   NotFound,
@@ -18,7 +19,8 @@ import {
   type QuotaExceeded,
   type RepositoryError,
 } from "../../domain/errors.ts"
-import { BrowserRunner } from "../autotest/BrowserRunner.ts"
+import { RateLimiter } from "../RateLimiter.ts"
+import { DemoBrowserRunner } from "./DemoBrowserRunner.ts"
 import { Clock } from "../Clock.ts"
 import { IdGenerator } from "../IdGenerator.ts"
 import { MonitorService } from "../MonitorService.ts"
@@ -33,6 +35,8 @@ export interface CreateDemoRunInput {
   readonly script: string
   /** The `ferrit_demo` visitor cookie value. */
   readonly visitorId: string
+  /** Who is asking, for the rate limit: the client's address (see `clientAddress`). */
+  readonly clientKey: string
 }
 
 export interface DemoRunView {
@@ -55,10 +59,11 @@ export interface DemoRunOptions {
   readonly allowPrivateNetwork?: boolean | undefined
   /**
    * Guest runs allowed at once. Further visitors get DemoBusy straight away
-   * rather than queueing on the runner's slots, so anonymous traffic can't
-   * starve saved monitors. Default 1.
+   * rather than queueing. Default: the demo runner's own slot count.
    */
   readonly maxConcurrentRuns?: number | undefined
+  /** Runs one client address may start in an hour. Default 10. */
+  readonly runsPerClientPerHour?: number | undefined
   /** Backstop for a run the runner fails to stop itself. Default: the run limit plus 15s. */
   readonly hardTimeoutMs?: number | undefined
 }
@@ -67,6 +72,8 @@ export interface DemoRunOptions {
 export const DEMO_ACTION_TIMEOUT_MS = 10_000
 export const DEMO_NAVIGATION_TIMEOUT_MS = 20_000
 export const DEMO_RUN_TIMEOUT_MS = 60_000
+export const DEFAULT_DEMO_RUNS_PER_CLIENT_PER_HOUR = 10
+const HOUR_MS = 60 * 60 * 1000
 
 const toGuestRunResult = (result: AutoTestResult): GuestRunResult => ({
   status: result.status,
@@ -101,7 +108,7 @@ const notClaimable = (reason: "expired" | "claimed" | "visitor"): GuestRunNotCla
 export class DemoRunService extends Context.Service<DemoRunService, {
   readonly createRun: (
     input: CreateDemoRunInput,
-  ) => Effect.Effect<DemoRunView, ValidationError | DemoBusy | RunnerError | RepositoryError>
+  ) => Effect.Effect<DemoRunView, ValidationError | DemoBusy | DemoRateLimited | RunnerError | RepositoryError>
   readonly claim: (
     input: ClaimDemoRunInput,
   ) => Effect.Effect<Monitor, ValidationError | NotFound | GuestRunNotClaimable | NotAuthorized | QuotaExceeded | RepositoryError>
@@ -115,8 +122,16 @@ export class DemoRunService extends Context.Service<DemoRunService, {
         const teams = yield* TeamService
         const clock = yield* Clock
         const ids = yield* IdGenerator
-        const runner = yield* Effect.serviceOption(BrowserRunner)
-        const slots = yield* Semaphore.make(Math.max(1, Math.floor(options.maxConcurrentRuns ?? 1)))
+        // Guest runs have a runner of their own, so they never take a slot
+        // saved monitors' scheduled runs are waiting for.
+        const runner = yield* Effect.serviceOption(DemoBrowserRunner)
+        const limiter = yield* RateLimiter
+        const slotCount = options.maxConcurrentRuns ?? (runner._tag === "Some" ? runner.value.maxConcurrentRuns : 1)
+        const slots = yield* Semaphore.make(Math.max(1, Math.floor(slotCount)))
+        const clientRate = {
+          limit: Math.max(1, Math.floor(options.runsPerClientPerHour ?? DEFAULT_DEMO_RUNS_PER_CLIENT_PER_HOUR)),
+          windowMs: HOUR_MS,
+        }
         const hardTimeoutMs = options.hardTimeoutMs ?? DEMO_RUN_TIMEOUT_MS + 15_000
 
         const createRun = Effect.fn("DemoRunService.createRun")(function*(input: CreateDemoRunInput) {
@@ -138,6 +153,19 @@ export class DemoRunService extends Context.Service<DemoRunService, {
           if (runner._tag === "None") {
             return yield* new ValidationError({ field: "kind", message: "This server can't run demo auto tests: no browser runner is configured." })
           }
+          // Counted only once a slot is free and the browser is about to start:
+          // a script that never ran, or a visitor turned away as busy, uses
+          // none of the address's allowance.
+          const limited = limiter.take(input.clientKey, clientRate).pipe(
+            Effect.flatMap((decision) =>
+              decision.allowed
+                ? Effect.void
+                : Effect.fail(new DemoRateLimited({
+                  message: "You've run the demo a lot in the last hour. Try again later, or create an account to keep testing.",
+                  retryAfterSeconds: Math.max(1, Math.ceil(decision.retryAfterMs / 1000)),
+                }))
+            ),
+          )
           const run = runner.value.run(parsed.script, {
             blockPrivateNetwork: options.allowPrivateNetwork !== true,
             recordVideo: false,
@@ -150,7 +178,7 @@ export class DemoRunService extends Context.Service<DemoRunService, {
               orElse: () => Effect.fail(new RunnerError({ message: "The demo run took too long and was stopped." })),
             }),
           )
-          const ran = yield* Semaphore.withPermitsIfAvailable(slots, 1)(run)
+          const ran = yield* Semaphore.withPermitsIfAvailable(slots, 1)(Effect.andThen(limited, run))
           if (Option.isNone(ran)) {
             return yield* new DemoBusy({ message: "The demo is busy right now. Try again in a minute." })
           }

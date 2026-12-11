@@ -18,7 +18,7 @@
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, Run now; hourly retention (30-day checks) | Production scheduler (the tick runs in the API process) |
 | M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
 | M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
-| Demo trial | 🟡 | `/demo` playground (script editor, plain-English read-back, fixture shop); guest runs on the real runner behind a visitor cookie; single-use 30-minute claim token; signing up or logging in claims the run into the first team (ADR-021) | Per-IP rate limits; guest runs on their own runner capacity (the job queue), not the API process |
+| Demo trial | 🟡 | `/demo` playground (script editor, plain-English read-back, fixture shop); guest runs on the real runner behind a visitor cookie; single-use 30-minute claim token; signing up or logging in claims the run into the first team (ADR-021) | Guest runs still happen in the API process (on their own runner); per-IP counts are per API server |
 | M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
@@ -34,7 +34,7 @@ on sign-up, ADR-021). What's next:
 4. **Email delivery (M4).** An `EmailService` adapter behind the existing port: SES, Resend or plain SMTP, chosen by configuration so it isn't tied to one provider. Until then alerts only reach the log.
 5. **CI (M6 part 1).** GitHub Actions: `tsc -b`, `oxlint`, unit tests, `vite build`, integration tests against a Postgres service, browser tests with Chromium; `pnpm install --frozen-lockfile` (ADR-017).
 6. **Teams (M2b).** Decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder.
-7. **Demo trial guards (D3).** Concurrent guest runs are capped and time-limited, and expired `guest_runs` are swept hourly with the other retention; still to do: rate-limit `/api/demo/runs` per IP, and send guest runs through the job queue with capacity of their own, so they neither run in the API process (external-worker mode) nor take the runner slot saved monitors use; then walk the playground → real run → sign-up → keep flow against a worker.
+7. **Demo trial guards (D3).** Done: guest runs have a runner of their own (separate browser and slots), a per-IP hourly limit, a concurrency cap and tight time limits, and expired `guest_runs` are swept hourly. Still to do: share the per-IP counts across API servers (Postgres or Redis) once there is more than one, and decide whether guest runs should move from the API process to the workers; then walk the playground → real run → sign-up → keep flow in a deployed preview.
 8. **Hardening (M6 part 2).** Header encryption at rest (UQ-5, reusing the secrets cipher), rate limits on sign-in, sign-up and creation (UQ-3), structured logs and metrics (queue depth, run durations, worker health).
 9. **Deployment with Alchemy (M6 part 3).** See M6 below: read the Alchemy 2.0 documentation first, then a preview stack on one provider and a second to prove the app isn't tied to it.
 
@@ -60,7 +60,7 @@ on sign-up, ADR-021). What's next:
 - Integration tests share one test database and run one file at a time, because all test servers' workers share one queue.
 - One WebKit browser test is occasionally slow under parallel load.
 - Recording streams screenshots about once a second; no scrolling or hover in the stream yet.
-- Demo guest runs are capped (one at a time by default; extra visitors get `DemoBusy`, 503) and time-limited (10s action, 20s page load, 60s run, 75s hard stop), but they still call the runner directly. So a guest run takes one of the runner's slots (`AUTO_TEST_MAX_CONCURRENT_RUNS`, default 1) and can delay a saved monitor's run by up to a minute, and with `AUTO_TEST_WORKER=external` it runs in the API process, not on the worker. There's no per-IP rate limit yet. Expired `guest_runs` rows are swept by the hourly retention run.
+- Demo guest runs run on a browser runner of their own in the API process (its own Chromium and slots, `DEMO_MAX_CONCURRENT_RUNS`, default 1), so they don't hold up saved monitors, but they do use the API machine's memory and CPU. Each client address may start `DEMO_RUNS_PER_IP_PER_HOUR` (default 10) an hour, counted in memory per API server, so N servers allow N times that. Behind a proxy, `TRUSTED_PROXY_HOPS` must be set or every visitor shares the proxy's address.
 - Milestone text below predates Effect UI and the auto test work; the status tables above are current.
 
 ### Auto tests
@@ -91,7 +91,7 @@ A public playground that shows the real runner, then keeps the result on sign-up
 | --- | --- | --- |
 | D1 Playground | ✅ | Public `/demo`: live script editor, parser read-back step by step, fixture shop served same-origin; signed-in visitors get a way back into the app |
 | D2 Guest run + claim | 🟡 | `guest_runs` table; `DemoRunService` runs the script once on the real `BrowserRunner` and binds it to a `ferrit_demo` visitor cookie; single-use 30-minute claim token; `/api/demo/runs` (public) and `/api/demo/claim` (authenticated, atomic, releases on failure); signing up **or logging in** claims the run and lands on the new monitor; if it can't be kept the visitor returns to `/demo?kept=…` with the reason; walked end to end in a real browser on 2026-12-11 | — |
-| D3 Abuse guards | 🟡 | Done: concurrent guest runs capped (DemoBusy instead of queueing), tighter per-run time limits, malformed visitor cookies replaced, Secure cookie over HTTPS, expired rows swept hourly. To do: per-IP rate limit, guest runs through the job queue on capacity of their own |
+| D3 Abuse guards | ✅ | Guest runs on a runner of their own (separate browser and slots), per-IP hourly limit (`DEMO_RUNS_PER_IP_PER_HOUR`, IPv6 per /64, `X-Forwarded-For` only through `TRUSTED_PROXY_HOPS`), concurrency cap with DemoBusy, tight time limits, Secure visitor cookie, expired rows swept hourly. Follow-ups: shared per-IP counts across API servers; possibly guest runs on the workers |
 
 ---
 
