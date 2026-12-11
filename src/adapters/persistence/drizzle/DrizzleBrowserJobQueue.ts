@@ -108,6 +108,10 @@ export const DrizzleBrowserJobQueueLayer = Layer.effect(
         attempt("BrowserJobQueue.fail", () =>
           db.execute(sql`UPDATE browser_jobs SET status = 'failed', finished_at = ${toIso(now)}, error = ${error.slice(0, 1000)}, worker_id = NULL, lease_until = NULL
             WHERE id = ${jobId} AND worker_id = ${workerId} AND status = 'running'`)).pipe(Effect.asVoid),
+      release: (jobId, workerId) =>
+        attempt("BrowserJobQueue.release", () =>
+          db.execute(sql`UPDATE browser_jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), started_at = NULL, worker_id = NULL, lease_until = NULL
+            WHERE id = ${jobId} AND worker_id = ${workerId} AND status = 'running'`)).pipe(Effect.asVoid),
       reclaimExpired: (now) =>
         attempt("BrowserJobQueue.reclaimExpired", async () => {
           const result = await db.execute(sql`

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { hostname } from "node:os"
 import { BrowserWorker } from "../../application/jobs/BrowserWorker.ts"
 import { RetentionService } from "../../application/jobs/RetentionService.ts"
+import { NodeResourceMonitor } from "../system/NodeResourceMonitor.ts"
 import { DrizzleBrowserJobQueueLayer } from "../persistence/drizzle/DrizzleBrowserJobQueue.ts"
 import { DiskArtifactStore } from "../artifacts/DiskArtifactStore.ts"
 import { S3ArtifactStore, type S3ArtifactStoreConfig } from "../artifacts/S3ArtifactStore.ts"
@@ -91,6 +92,12 @@ export interface AutoTestServerOptions {
   readonly worker?: "embedded" | "external"
   /** Runs one team may have going at once, across all workers. Default 2. */
   readonly perTeam?: number
+  /** The worker's memory limit when it isn't in a limited container. Default: the machine's memory. */
+  readonly memoryLimitMb?: number
+  /** Runs a browser process serves before it's replaced. Default 200. */
+  readonly maxRunsPerBrowser?: number
+  /** The most one job may take before it's stopped. Default 10 minutes. */
+  readonly jobTimeoutMs?: number
 }
 
 /** A name for this process's worker in the queue: host, process and a random suffix. */
@@ -120,7 +127,8 @@ export const withWorker = <A, E, R>(services: Layer.Layer<A, E, R>, autoTests: A
     workerId: workerName(),
     maxConcurrent: autoTests.maxConcurrentRuns ?? 1,
     ...(autoTests.perTeam === undefined ? {} : { perTeam: autoTests.perTeam }),
-  })
+    ...(autoTests.jobTimeoutMs === undefined ? {} : { jobTimeoutMs: autoTests.jobTimeoutMs }),
+  }).pipe(Layer.provide(NodeResourceMonitor.layer(autoTests.memoryLimitMb === undefined ? {} : { limitMb: autoTests.memoryLimitMb })))
   const polling = Layer.effectDiscard(Effect.gen(function*() {
     yield* Effect.forkScoped((yield* BrowserWorker).run)
     // Retention, hourly: old checks, artefacts and finished jobs.
@@ -151,6 +159,7 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
     : [PlaywrightBrowserRunner.layer({
       ...(autoTests.browsers !== undefined ? { browsers: autoTests.browsers } : {}),
       ...(autoTests.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: autoTests.maxConcurrentRuns } : {}),
+      ...(autoTests.maxRunsPerBrowser !== undefined ? { maxRunsPerBrowser: autoTests.maxRunsPerBrowser } : {}),
     })]
   // AI providers this server can talk to (ADR-020). Add an adapter here to offer another.
   const providers = ModelProviders.layer(options.aiProviders ?? { anthropic: anthropicAdapter() })
@@ -178,6 +187,12 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
 }
 
 /** Reads the auto test and secrets settings from the environment (dev server and integration tests). */
+/** An option from a positive whole-number variable, or nothing. */
+const positiveInt = <A extends object>(env: Readonly<Record<string, string | undefined>>, name: string, make: (value: number) => A): A | {} => {
+  const value = Number(env[name] ?? "")
+  return Number.isInteger(value) && value > 0 ? make(value) : {}
+}
+
 /** Artefact storage from the environment: ARTIFACT_STORE=disk (ARTIFACTS_DIR, default .artifacts), s3 (S3_BUCKET, AWS_REGION, S3_PREFIX, S3_ENDPOINT) or none. */
 export const artifactOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): ArtifactOptions | undefined => {
   const kind = (env["ARTIFACT_STORE"] ?? "disk").trim().toLowerCase()
@@ -209,7 +224,10 @@ export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | und
         browsers: browsers.length > 0 ? browsers : ["chromium"],
         maxConcurrentRuns: Number.isInteger(max) && max > 0 ? max : 1,
         worker: (env["AUTO_TEST_WORKER"] ?? "embedded").trim().toLowerCase() === "external" ? "external" : "embedded",
-        ...(Number.isInteger(Number(env["AUTO_TEST_PER_TEAM"])) && Number(env["AUTO_TEST_PER_TEAM"]) > 0 ? { perTeam: Number(env["AUTO_TEST_PER_TEAM"]) } : {}),
+        ...positiveInt(env, "AUTO_TEST_PER_TEAM", (perTeam) => ({ perTeam })),
+        ...positiveInt(env, "WORKER_MEMORY_LIMIT_MB", (memoryLimitMb) => ({ memoryLimitMb })),
+        ...positiveInt(env, "WORKER_MAX_RUNS_PER_BROWSER", (maxRunsPerBrowser) => ({ maxRunsPerBrowser })),
+        ...positiveInt(env, "WORKER_JOB_TIMEOUT_SECONDS", (seconds) => ({ jobTimeoutMs: seconds * 1000 })),
         allowPrivateNetwork: ["1", "true", "yes"].includes((env["AUTO_TESTS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
       }
       : false,

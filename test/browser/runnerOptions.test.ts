@@ -126,3 +126,19 @@ describe("failure videos", { timeout: 60_000 }, () => {
     })
   })
 })
+
+describe("browser lifecycle", { timeout: 60_000 }, () => {
+  it("replaces a browser after its run limit, and on recycle, without breaking runs", async () => {
+    await withRunner({ maxRunsPerBrowser: 1, maxConcurrentRuns: 2 }, async (runtime) => {
+      const first = passed(await runWith(runtime, `Go to SITE\nExpect to see "Search"`))
+      const second = passed(await runWith(runtime, `Go to SITE\nExpect to see "Search"`))
+      // Recycle while a run is in progress: it finishes on its old browser.
+      const during = runWith(runtime, ONE_SECOND)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await runtime.runPromise(Effect.flatMap(BrowserRunner, (runner) => runner.recycle))
+      const inProgress = passed(await during)
+      const after = passed(await runWith(runtime, `Go to SITE\nExpect to see "Search"`))
+      expect([first, second, inProgress, after].map((r) => r.status)).toEqual(["passed", "passed", "passed", "passed"])
+    })
+  })
+})

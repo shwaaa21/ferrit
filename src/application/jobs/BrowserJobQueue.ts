@@ -27,6 +27,11 @@ export class BrowserJobQueue extends Context.Service<BrowserJobQueue, {
   readonly renew: (jobId: string, workerId: string, leaseUntil: DateTime.Utc) => Effect.Effect<boolean, RepositoryError>
   readonly complete: (jobId: string, workerId: string, now: DateTime.Utc, checkId: string) => Effect.Effect<void, RepositoryError>
   readonly fail: (jobId: string, workerId: string, now: DateTime.Utc, error: string) => Effect.Effect<void, RepositoryError>
+  /**
+   * Hands a running job straight back to the queue, as if never claimed: the
+   * worker is shutting down and couldn't finish it. Not counted as an attempt.
+   */
+  readonly release: (jobId: string, workerId: string) => Effect.Effect<void, RepositoryError>
   /** Running jobs whose lease ran out go back on the queue, or fail after too many attempts. Returns how many. */
   readonly reclaimExpired: (now: DateTime.Utc) => Effect.Effect<number, RepositoryError>
   readonly get: (jobId: string) => Effect.Effect<Option.Option<BrowserJob>, RepositoryError>
@@ -87,6 +92,13 @@ export class BrowserJobQueue extends Context.Service<BrowserJobQueue, {
           Effect.sync(() => {
             const job = owned(jobId, workerId)
             if (job !== undefined) put({ ...finished(job), status: "failed", finishedAt: now, error })
+          }),
+        release: (jobId, workerId) =>
+          Effect.sync(() => {
+            const job = owned(jobId, workerId)
+            if (job === undefined) return
+            const { startedAt: _s, ...rest } = finished(job)
+            put({ ...rest, status: "queued", attempts: Math.max(0, job.attempts - 1) })
           }),
         reclaimExpired: (now) =>
           Effect.sync(() => {

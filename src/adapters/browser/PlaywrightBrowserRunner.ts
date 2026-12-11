@@ -12,12 +12,17 @@ export interface PlaywrightRunnerConfig {
   readonly maxConcurrentRuns?: number
   /** Show browser windows (local debugging). Default false. */
   readonly headless?: boolean
+  /** Runs one browser process serves before it's replaced (memory leaks build up in long-lived browsers). Default 200. */
+  readonly maxRunsPerBrowser?: number
   /** For tests: a fixed clock and random source. */
   readonly now?: () => Date
   readonly random?: () => number
 }
 
 const ENGINES: Record<BrowserName, BrowserType> = { chromium, firefox, webkit }
+
+/** How long past its own time limit a run may take before its browser is treated as hung. */
+const HARD_STOP_GRACE_MS = 30_000
 
 /**
  * BrowserRunner on Playwright. One process per engine for the layer's
@@ -33,32 +38,76 @@ export const PlaywrightBrowserRunner = {
         const offered: ReadonlyArray<BrowserName> = config.browsers !== undefined && config.browsers.length > 0 ? [...new Set(config.browsers)] : ["chromium"]
         const maxConcurrentRuns = Math.max(1, Math.floor(config.maxConcurrentRuns ?? 1))
         const slots = yield* Semaphore.make(maxConcurrentRuns)
-        const launched = yield* Effect.acquireRelease(
-          Effect.sync(() => new Map<BrowserName, Promise<Browser>>()),
-          (browsers) =>
-            Effect.promise(async () => {
-              for (const browser of browsers.values()) await (await browser.catch(() => undefined))?.close()
-            }),
+        // Browser processes, one current per engine. Each counts its runs: a
+        // browser that served `maxRunsPerBrowser` runs, crashed, or was recycled
+        // is retired (no new runs) and closed once its last run ends, so leaks
+        // in long-lived browsers can't build up.
+        interface Entry {
+          readonly name: BrowserName
+          readonly browser: Promise<Browser>
+          served: number
+          active: number
+          retired: boolean
+        }
+        const current = new Map<BrowserName, Entry>()
+        const all = new Set<Entry>()
+        const maxRuns = Math.max(1, config.maxRunsPerBrowser ?? 200)
+
+        const closeBrowser = (entry: Entry) => {
+          all.delete(entry)
+          void entry.browser.then(
+            (browser) => Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 10_000))]),
+            () => undefined,
+          ).catch(() => undefined)
+        }
+        const retire = (entry: Entry) => {
+          entry.retired = true
+          if (current.get(entry.name) === entry) current.delete(entry.name)
+          if (entry.active === 0) closeBrowser(entry)
+        }
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(async () => {
+            for (const entry of all) await (await entry.browser.catch(() => undefined))?.close().catch(() => undefined)
+          })
         )
 
+        /** A browser for one run or session, released (and closed if retired) when the scope ends. */
         const browserFor = (name: BrowserName) =>
           Effect.gen(function*() {
             if (!offered.includes(name)) {
               return yield* new RunnerError({ message: `This runner doesn't offer ${BROWSER_LABELS[name]}. It offers: ${offered.map((b) => BROWSER_LABELS[b]).join(", ")}.` })
             }
-            let browser = launched.get(name)
-            if (browser === undefined) {
-              browser = ENGINES[name].launch({ headless: config.headless ?? true })
-              launched.set(name, browser)
+            let entry = current.get(name)
+            if (entry === undefined) {
+              const launching = ENGINES[name].launch({ headless: config.headless ?? true })
+              const fresh: Entry = { name, browser: launching, served: 0, active: 0, retired: false }
+              entry = fresh
+              current.set(name, fresh)
+              all.add(fresh)
+              // A browser that crashes or is killed is never handed out again.
+              launching.then((browser) => browser.on("disconnected", () => retire(fresh)), () => undefined)
             }
-            const starting = browser
-            return yield* Effect.tryPromise({
-              try: () => starting,
+            const using = entry
+            const browser = yield* Effect.tryPromise({
+              try: () => using.browser,
               catch: (cause) => {
-                launched.delete(name)
+                retire(using)
                 return new RunnerError({ message: `${BROWSER_LABELS[name]} couldn't start. Is it installed (pnpm exec playwright install ${name})?`, cause })
               },
             })
+            yield* Effect.acquireRelease(
+              Effect.sync(() => {
+                using.active++
+                using.served++
+                if (using.served >= maxRuns) retire(using)
+              }),
+              () =>
+                Effect.sync(() => {
+                  using.active--
+                  if (using.retired && using.active === 0) closeBrowser(using)
+                }),
+            )
+            return { browser, entry: using }
           })
 
         const now = config.now ?? (() => new Date())
@@ -71,7 +120,7 @@ export const PlaywrightBrowserRunner = {
               runTimeoutMs: Math.min(Math.max(1, options.sessionTimeoutMs ?? DEFAULT_SESSION_TIMEOUT_MS), 900_000),
             }
             yield* Effect.acquireRelease(slots.take(1), () => slots.release(1))
-            const browser = yield* browserFor(resolved.browser)
+            const { browser } = yield* browserFor(resolved.browser)
             return yield* Effect.acquireRelease(
               Effect.tryPromise({
                 try: () => openEngine(browser, resolved, { now, random, allowedHosts: options.allowedHosts }),
@@ -87,15 +136,23 @@ export const PlaywrightBrowserRunner = {
           run: (script, options) => {
             const resolved = resolveRunOptions(options)
             return slots.withPermits(1)(
-              Effect.gen(function*() {
-                const browser = yield* browserFor(resolved.browser)
-                return yield* Effect.tryPromise({
+              Effect.scoped(Effect.gen(function*() {
+                const { browser, entry } = yield* browserFor(resolved.browser)
+                // The run stops itself at its time limit; this is the backstop for
+                // a browser that has stopped responding altogether.
+                const outcome = yield* Effect.tryPromise({
                   try: (signal) => runAutoTest(browser, script, resolved, { now, random, signal }),
                   catch: (cause) => new RunnerError({ message: "The test runner failed.", cause }),
-                })
-              }),
+                }).pipe(Effect.timeoutOption(`${resolved.runTimeoutMs + HARD_STOP_GRACE_MS} millis`))
+                if (outcome._tag === "Some") return outcome.value
+                retire(entry)
+                return yield* new RunnerError({ message: `The browser stopped responding during the run, so it was restarted.` })
+              })),
             )
           },
+          recycle: Effect.sync(() => {
+            for (const entry of [...current.values()]) retire(entry)
+          }),
           openSession: (options) => openEngineSession(options).pipe(Effect.map((engine) => {
             const fail = (message: string) => (cause: unknown) => new RunnerError({ message, cause })
             return {

@@ -49,6 +49,8 @@ export const makeFakeBrowserRunner = (
   session: FakeSessionScript = {},
 ) => {
   const calls: Array<{ readonly script: AutoTestScript; readonly options: RunOptions }> = []
+  /** How often `recycle` was asked for. */
+  const recycled = { count: 0 }
   /** Every recorder opened, with its inputs and whether it was closed. */
   const recorders: Array<{ readonly options: SessionOptions; readonly inputs: Array<RecorderInput>; closed: boolean }> = []
   /** Every session opened, with the actions it ran and whether it was closed. */
@@ -63,6 +65,7 @@ export const makeFakeBrowserRunner = (
           calls.push({ script, options })
           return respond(script, options)
         }),
+      recycle: Effect.sync(() => { recycled.count++ }),
       openSession: (options) =>
         Effect.acquireRelease(
           Effect.sync(() => {
@@ -108,5 +111,5 @@ export const makeFakeBrowserRunner = (
         }))),
     }),
   )
-  return { calls, sessions, recorders, layer }
+  return { calls, sessions, recorders, recycled, layer }
 }

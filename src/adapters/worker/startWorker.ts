@@ -1,14 +1,19 @@
+import { createServer, type Server } from "node:http"
 import { Effect, ManagedRuntime } from "effect"
 import { BrowserWorker } from "../../application/jobs/BrowserWorker.ts"
 import { CoreServicesLive, withWorker, type AutoTestServerOptions, type StartServerOptions } from "../http/server.ts"
 
-// A browser worker process (J5): the API's services without HTTP, polling the
-// job queue with its own browsers. Run as many as the load needs; they share
-// the queue in Postgres.
+// A browser worker process (J5): the API's services without the API, polling
+// the job queue with its own browsers. Run as many as the load needs; they
+// share the queue in Postgres. Optionally answers health checks on
+// `GET /healthz` (200 while polling normally, 503 otherwise) for Docker, ECS
+// or a load balancer.
 
 export interface WorkerHandle {
-  /** Stops claiming, waits for runs in progress (up to `drainMs`), then closes. */
-  readonly close: (drainMs?: number) => Promise<void>
+  /** Stops claiming, lets runs finish for up to `drainMs`, hands the rest back to the queue, then closes. */
+  readonly close: (drainMs?: number) => Promise<{ readonly released: number }>
+  /** The health endpoint's port, when there is one. */
+  readonly healthPort?: number
 }
 
 export const startWorker = async (options: {
@@ -17,6 +22,8 @@ export const startWorker = async (options: {
   readonly secretsEncryptionKey?: string
   readonly aiProviders?: StartServerOptions["aiProviders"]
   readonly artifacts?: StartServerOptions["artifacts"]
+  /** Serve `GET /healthz` on this port (0 for any free one). */
+  readonly healthPort?: number
 }): Promise<WorkerHandle> => {
   const runtime = ManagedRuntime.make(withWorker(CoreServicesLive(options.databaseUrl, {
     autoTests: options.autoTests,
@@ -26,14 +33,34 @@ export const startWorker = async (options: {
   }), options.autoTests))
   // Building the services starts the poll loop.
   await runtime.runPromise(Effect.asVoid(BrowserWorker))
+
+  let health: Server | undefined
+  if (options.healthPort !== undefined) {
+    const server = createServer((req, res) => {
+      if (req.method !== "GET" || req.url !== "/healthz") {
+        res.writeHead(404).end()
+        return
+      }
+      runtime.runPromise(Effect.flatMap(BrowserWorker, (worker) => worker.health)).then(
+        (state) => {
+          res.writeHead(state.ok ? 200 : 503, { "content-type": "application/json" })
+          res.end(JSON.stringify(state))
+        },
+        () => res.writeHead(503).end(),
+      )
+    })
+    await new Promise<void>((resolve) => server.listen(options.healthPort, resolve))
+    health = server
+  }
+  const address = health?.address()
+
   return {
+    ...(typeof address === "object" && address !== null ? { healthPort: address.port } : {}),
     close: async (drainMs = 300_000) => {
-      await runtime.runPromise(Effect.gen(function*() {
-        const worker = yield* BrowserWorker
-        yield* worker.stop
-        yield* worker.drain(drainMs)
-      }))
+      const result = await runtime.runPromise(Effect.flatMap(BrowserWorker, (worker) => worker.shutdown(drainMs)))
+      await new Promise<void>((resolve) => (health === undefined ? resolve() : health.close(() => resolve())))
       await runtime.dispose()
+      return result
     },
   }
 }

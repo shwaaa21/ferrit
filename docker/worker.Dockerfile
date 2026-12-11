@@ -27,5 +27,10 @@ COPY server ./server
 RUN useradd --create-home ferrit && chown -R ferrit /app /ms-playwright
 USER ferrit
 
+# Health: 200 while the worker is polling normally, 503 when it's stuck or stopping.
+ENV WORKER_HEALTH_PORT=8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+
 STOPSIGNAL SIGTERM
 CMD ["node", "server/worker.ts"]

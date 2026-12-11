@@ -96,6 +96,24 @@ export const browserJobQueueContract = (harness: QueueHarness) => {
       expect(Option.getOrThrow(result.failed)).toMatchObject({ status: "failed", error: "The runner crashed." })
     })
 
+    it("takes a released job back at once, without counting the attempt, for any worker", async () => {
+      const ids = harness.ids("lease")
+      const result = await run(Effect.gen(function*() {
+        const queue = yield* BrowserJobQueue
+        yield* queue.enqueue({ id: ids.job(5), kind: "auto_test_run", teamId: ids.team, monitorId: ids.monitor(2), priority: 0 }, at(0))
+        yield* queue.claim("w1", at(1), limits)
+        yield* queue.release(ids.job(5), "w2")
+        const notTheirs = yield* queue.get(ids.job(5))
+        yield* queue.release(ids.job(5), "w1")
+        const released = yield* queue.get(ids.job(5))
+        const reclaimed = yield* queue.claim("w2", at(2), limits)
+        return { notTheirs, released, reclaimed }
+      }))
+      expect(Option.getOrThrow(result.notTheirs).status).toBe("running")
+      expect(Option.getOrThrow(result.released)).toMatchObject({ status: "queued", attempts: 0 })
+      expect(result.reclaimed.map((j) => j.id)).toContain(ids.job(5))
+    })
+
     it("purges finished jobs older than a cutoff, never queued or running ones", async () => {
       const ids = harness.ids("owner")
       const result = await run(Effect.gen(function*() {
