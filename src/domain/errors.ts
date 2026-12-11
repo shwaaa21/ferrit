@@ -34,6 +34,12 @@ export class QuotaExceeded extends Schema.TaggedError<QuotaExceeded>()("QuotaExc
   current: Schema.Int,
 }) {}
 
+/** A guest run (the /demo playground) can't be claimed: it expired, was already claimed, or belongs to another visitor. */
+export class GuestRunNotClaimable extends Schema.TaggedError<GuestRunNotClaimable>()("GuestRunNotClaimable", {
+  reason: Schema.Literals(["expired", "claimed", "visitor"]),
+  message: Schema.String,
+}) {}
+
 export class CheckError extends Schema.TaggedError<CheckError>()("CheckError", {
   kind: Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch"]),
   message: Schema.String,

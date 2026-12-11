@@ -40,6 +40,17 @@ export const toHttpError = (error: unknown): HttpError => {
       }
     case "QuotaExceeded":
       return { status: 429, body: { tag: error._tag, message: "Quota exceeded" } }
+    case "GuestRunNotClaimable": {
+      const reason = typeof error["reason"] === "string" ? error["reason"] : "claimed"
+      return {
+        status: reason === "visitor" ? 403 : 410,
+        body: {
+          tag: error._tag,
+          reason,
+          message: typeof error["message"] === "string" ? error["message"] : "This run can't be claimed.",
+        },
+      }
+    }
     case "RunnerError":
       // Ferrit's own runner failed (not the monitored site); the message is ours, not a cause.
       return {

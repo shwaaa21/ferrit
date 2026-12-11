@@ -303,3 +303,32 @@ export const browserJobs = pgTable(
     index("idx_browser_jobs_running").on(t.teamId).where(sql`${t.status} = 'running'`),
   ],
 )
+
+/**
+ * Guest auto test runs from the /demo playground: a real server-side run kept
+ * behind a single-use claim token until someone signs up. Deliberately its own
+ * table (not a nullable-team monitor) so it never shows up in team or policy
+ * queries.
+ */
+export const guestRuns = pgTable(
+  "guest_runs",
+  {
+    id: text("id").primaryKey(),
+    /** The `ferrit_demo` visitor cookie; only that browser may claim it. */
+    visitorId: text("visitor_id").notNull(),
+    claimToken: text("claim_token").notNull().unique(),
+    name: text("name").notNull(),
+    script: text("script").notNull(),
+    /** The run's verdict and steps, as JSON (no image bytes). */
+    resultJson: text("result_json").notNull(),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    claimedAt: text("claimed_at"),
+    claimedByUserId: text("claimed_by_user_id").references(() => users.id),
+    monitorId: text("monitor_id").references(() => monitors.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("idx_guest_runs_expires_at").on(t.expiresAt),
+    index("idx_guest_runs_visitor_id").on(t.visitorId),
+  ],
+)

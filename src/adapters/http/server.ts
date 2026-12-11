@@ -10,7 +10,7 @@ import { DateTime, Effect, Layer, ManagedRuntime, Option, Redacted, Schema } fro
 import { Team } from "../../domain/Team.ts"
 import { CheckResult } from "../../domain/CheckResult.ts"
 import { toSafeJSON } from "../../domain/Monitor.ts"
-import { NotAuthenticated } from "../../domain/errors.ts"
+import { NotAuthenticated, GuestRunNotClaimable } from "../../domain/errors.ts"
 import { TeamService, TeamServiceLive } from "../../application/TeamService.ts"
 import { MonitorService } from "../../application/MonitorService.ts"
 import { PolicyService } from "../../application/PolicyService.ts"
@@ -38,6 +38,8 @@ import { anthropicAdapter } from "../ai/AnthropicLanguageModel.ts"
 import { DrizzleAiSettingsStore } from "../persistence/drizzle/DrizzleAiSettingsStore.ts"
 import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
 import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
+import { DrizzleGuestRunRepositoryLayer } from "../persistence/drizzle/DrizzleGuestRunRepository.ts"
+import { DemoRunService } from "../../application/demo/DemoRunService.ts"
 import { AlertService } from "../../application/AlertService.ts"
 import { EmailService } from "../../application/EmailService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
@@ -75,6 +77,7 @@ const ReposLive = Layer.mergeAll(
   DrizzleAlertNotificationRepositoryLayer,
   DrizzleScriptVersionRepositoryLayer,
   DrizzleTriageRepositoryLayer,
+  DrizzleGuestRunRepositoryLayer,
 )
 
 export interface AutoTestServerOptions {
@@ -169,13 +172,15 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
   // Each layer below sees the ones before it: policy → monitors and AI →
   // triage → alerts (which ask triage) → the checker (which alerts).
   const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
+  // The /demo playground runs on the same real runner; no runner means it politely says so.
+  const demo = DemoRunService.layer({ allowPrivateNetwork }).pipe(Layer.provideMerge(core))
   const hasKey = options.secretsEncryptionKey !== undefined
   const ai = !hasKey
-    ? core
+    ? demo
     : autoTests === undefined
-    ? TeamAiService.layer.pipe(Layer.provideMerge(core))
+    ? TeamAiService.layer.pipe(Layer.provideMerge(demo))
     : Layer.mergeAll(AiJobService.layerWithOptions({ allowPrivateNetwork }), AutoTestTriage.layerWithOptions({ allowPrivateNetwork })).pipe(
-      Layer.provideMerge(TeamAiService.layer.pipe(Layer.provideMerge(core))),
+      Layer.provideMerge(TeamAiService.layer.pipe(Layer.provideMerge(demo))),
     )
   const alerts = AlertService.layer.pipe(Layer.provideMerge(ai))
   return Layer.mergeAll(
@@ -287,10 +292,27 @@ const sendWebResponse = async (res: ServerResponse, response: Response): Promise
   res.end(Buffer.from(bytes))
 }
 
-const send = (res: ServerResponse, status: number, body: unknown): void => {
-  res.writeHead(status, { "content-type": "application/json" })
+const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string | Array<string>> = {}): void => {
+  res.writeHead(status, { "content-type": "application/json", ...headers })
   res.end(body === undefined ? "" : JSON.stringify(body))
 }
+
+/** The `ferrit_demo` visitor cookie: names the browser a guest run belongs to. */
+const DEMO_COOKIE = "ferrit_demo"
+const DEMO_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+
+const cookieValue = (req: IncomingMessage, name: string): string | undefined => {
+  const header = req.headers["cookie"]
+  if (typeof header !== "string" || header.length === 0) return undefined
+  for (const part of header.split(";")) {
+    const [key, ...rest] = part.trim().split("=")
+    if (key === name) return decodeURIComponent(rest.join("="))
+  }
+  return undefined
+}
+
+const demoCookie = (value: string): string =>
+  `${DEMO_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DEMO_COOKIE_MAX_AGE_SECONDS}`
 
 const readJsonBody = (req: IncomingMessage): Promise<Record<string, unknown> | undefined> =>
   readBodyBytes(req).then((raw) => {
@@ -400,11 +422,54 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       return { status: 200, payload: { ok: true } }
     }
 
+    // --- demo playground (public) --------------------------------------------------
+    // A visitor's script runs once on a real browser; the result is kept behind a
+    // single-use claim token bound to this browser's `ferrit_demo` cookie.
+    if (method === "POST" && url.pathname === "/api/demo/runs") {
+      const demoBody = yield* Effect.promise(() => readJsonBody(req))
+      if (typeof demoBody === "object" && demoBody !== null && "__invalidJson" in demoBody) {
+        return { status: 400, payload: { tag: "ValidationError", message: "Invalid JSON body" } }
+      }
+      const visitor = cookieValue(req, DEMO_COOKIE)
+      const visitorId = visitor ?? crypto.randomUUID()
+      const demo = yield* DemoRunService
+      const view = yield* demo.createRun({ script: String(demoBody?.["script"] ?? ""), visitorId })
+      return {
+        status: 201,
+        payload: {
+          token: view.token,
+          name: view.name,
+          expiresAt: DateTime.formatIso(view.expiresAt),
+          result: view.result,
+        },
+        ...(visitor === undefined ? { headers: { "set-cookie": demoCookie(visitorId) } } : {}),
+      }
+    }
+
     const me = yield* requireUser(req)
     const body = yield* Effect.promise(() => readJsonBody(req))
 
     if (typeof body === "object" && body !== null && "__invalidJson" in body) {
       return { status: 400, payload: { tag: "ValidationError", message: "Invalid JSON body" } }
+    }
+
+    // Keeping a guest run after sign-up. The cookie must match the one the run
+    // was made with, and the run must still be unclaimed and unexpired.
+    if (method === "POST" && url.pathname === "/api/demo/claim") {
+      const visitorId = cookieValue(req, DEMO_COOKIE)
+      if (visitorId === undefined) {
+        return yield* new GuestRunNotClaimable({
+          reason: "visitor",
+          message: "This browser doesn't have the run. Run the test again here to keep it.",
+        })
+      }
+      const demo = yield* DemoRunService
+      const monitor = yield* demo.claim({
+        token: String(body?.["token"] ?? ""),
+        visitorId,
+        userId: me.userId,
+      })
+      return { status: 201, payload: toSafeJSON(monitor) }
     }
 
     if (method === "GET" && url.pathname === "/api/teams") {
@@ -753,7 +818,12 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           res.writeHead(200, { "content-type": result.contentType ?? "application/octet-stream", "cache-control": noStore ? "no-store" : "private, max-age=86400" })
           res.end(Buffer.from(result.bytes))
         } else if (typeof result.status === "number") {
-          send(res, result.status, "payload" in result ? result.payload : undefined)
+          send(
+            res,
+            result.status,
+            "payload" in result ? result.payload : undefined,
+            "headers" in result ? (result.headers as Record<string, string | Array<string>>) : {},
+          )
         }
       },
       (cause) => {
