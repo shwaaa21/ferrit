@@ -7,7 +7,7 @@
 
 ---
 
-## Status (updated 2026-12-10)
+## Status (updated 2026-12-11)
 
 | Milestone | State | Built | Gaps |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@
 | M2 Monitor CRUD + headers | 🟡 | API: list/create/get/patch/delete, quota 50, header validation, ≤1 redirect; UI: create form | Headers stored **plaintext** (UQ-5); no edit / pause / delete UI |
 | M2b Teams & ACL | 🟡 | `PolicyService` roles, `GET /api/teams`, team switcher | Create team, invite, remove, transfer endpoints + UI (blocked on UQ-6); Teams page is a placeholder |
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, `POST /api/monitors/:id/check` | 30-day purge job; prod scheduler (EventBridge) |
-| M4 Email alerts | 🟠 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService`, `EmailService.layerConsole`, Drizzle tables | Not wired: no Drizzle alert repositories, no alert routes, tick doesn't call `AlertService.evaluate`, no SES layer; `AlertHistoryRow` built but unused |
+| M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` wired into the server (each check is evaluated), Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict | Emails go to the log (`EmailService.layerConsole`): no SES layer; `AlertHistoryRow` still unused |
 | M5 Dashboard polish | 🟡 | Admin-style shell with sliding sidebar, page headers, URL routing (`src/ui/routes.ts`) with search/status/page in the URL, uptime %, p50/p95, sparkline | Monitor detail page is a stub; no skeleton/empty CTA pass, no a11y audit |
 | M6 AWS preview | ⬜ | `Db.ts` RDS TLS handling | Alchemy stacks, CI, header encryption, rate limiting, CloudWatch logs, e2e |
 
@@ -26,7 +26,7 @@
 2. ~~**Repo tidy-up**~~ — done 2026-12-10: SQLite stack and orphan `domain/User.ts` removed, package renamed `ferrit`, React lint rules replaced by import-boundary rules, fakes moved to `test/test-layers/`.
 3. ~~**Routing**~~ — done 2026-12-10: Effect UI `Route`/`BrowserRouter` (no nuqs: it is React-only). Routes `/`, `/monitors`, `/monitors/:id`, `/teams`, `/settings`, catch-all; list search/status/page live in the URL via `Router.patchSearch`; sidebar items are links; per-page titles. Current team is still Model state.
 4. **Monitor detail page (M5)**: uptime 7d/30d, latency, checks table, masked headers, plus edit / pause / delete (closes the M2 UI gap).
-5. **Wire alerts end to end (M4)**: Drizzle `AlertChannelRepository` + `AlertNotificationRepository`, `PUT /api/monitors/:id/alerts`, call `AlertService.evaluate` after each check in `tick`, recipients editor + alert history on the detail page.
+5. ~~**Wire alerts end to end (M4)**~~ — mostly done 2026-12-11 with J9: repositories, routes, evaluation after each check, recipients editor. Left: an email provider (SES, with M6) and alert history on the monitor page.
 6. **Teams (M2b)**: decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder with `TeamMembers`.
 7. **Hardening (M6 part 1)**: headers encryption at rest (decide UQ-5), auth + create rate limits, 30-day check purge.
 8. **AWS preview (M6 part 2)**: Alchemy stack, CI (`tsc`, `oxlint`, `vitest`, `vite build`, deploy preview), SES layer, Playwright e2e of J-1..J-4.
@@ -42,10 +42,10 @@ Browser auto tests with plain-English scripts, authored by describing or recordi
 | J3 Auto tests | ✅ | `kind: "auto_test"` monitors in DB and API, background runs claimed per tick, per-step results and screenshots, encrypted write-only team secrets, private-network blocking, `/api/auto-tests/options`; HTTP and auto tests share status, uptime and the alert hook. Also: one bad monitor no longer stops a tick |
 | J4 UI | ✅ | `/auto tests/new` with a live-checked script editor and settings; monitor page for HTTP and auto tests (Run now, Pause/Resume, Edit, Delete with confirm, latest/selected run step by step with screenshots and evidence, check history); Settings → Secrets; Auto test badge in the list |
 | J5 Production runner | ⬜ | Browser worker, concurrency, artefact storage, alerting |
-| J6 Describe it | 🟡 port built | Provider-neutral `LanguageModel` port + `ModelProviders` registry built and tested (ADR-020); next: team AI settings with encrypted keys, first adapter, the authoring agent (ADR-019) |
-| J7 Record it | ⬜ | Click-through recorder, optional AI tidy-up |
-| J8 Fix it | ⬜ | AI repair suggestions for failing auto tests, shown as diffs |
-| J9 Triage | ⬜ | After two failures in a row, AI decides site broken vs script stale before alerting; verified fixes in the alert, optional auto-apply with undo |
+| J6 Describe it | ✅ | Settings → AI (provider, model, key tested then stored encrypted, shown as ••••1234, model ratings); Anthropic adapter on the official SDK (caching, effort, refusal fallbacks, reasoning blocks passed back); the agent (`look` / `run_line` / `submit_script` / `give_up`) driving a live browser session, replayed from a fresh browser before it's offered; background jobs with live progress and Stop; "Describe it" tab; `pnpm ai:eval`. Not yet: other providers, a model rating from a real eval run |
+| J7 Record it | ✅ | Live browser streamed as frames into the "Record it" tab; clicks, typing, checkboxes, dropdowns and keys become lines by accessible name (verified to find the same element, then run through the engine); passwords become `{{secret.NAME}}` with a one-click save; optional AI tidy-up job. Not yet: Pick on page, scrolling/hover in the stream |
+| J8 Fix it | ✅ | "Suggest a fix" on a failed run: the AI re-runs the lines before the failure, then proposes a minimal edit (expectations can't be dropped or weakened) that passed a replay, shown as a diff with Apply, or says the site is broken |
+| J9 Triage | ✅ | On the first down alert of an auto test, the AI triages once per incident (2-minute wait, then the plain alert and the verdict as an update); drift → fix and diff in the email, site broken → marked as such; Apply from the monitor page; opt-in auto-apply after a second clean replay; every script version kept, with Undo |
 
 Feature ideas after MVP (unchanged, see **Future**): status pages and webhook/Slack alerts are the cheapest wins because `AlertChannel` is already a discriminated union.
 

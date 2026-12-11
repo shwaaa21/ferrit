@@ -14,6 +14,12 @@ export const AutoTestSettings = Schema.Struct({
   device: Schema.Literals(DEVICES),
   /** Requests whose URL contains any of these are blocked (analytics, ads). */
   blockRequests: Schema.optional(Schema.Array(Schema.String)),
+  /**
+   * Apply an AI fix without waiting for approval, when an auto test starts
+   * failing and the fix passes two replays (docs/auto-tests.md §6.4a). The
+   * team is told, and Undo restores the previous script. Default off.
+   */
+  autoApplyFixes: Schema.optional(Schema.Boolean),
 })
 export type AutoTestSettings = typeof AutoTestSettings.Type
 

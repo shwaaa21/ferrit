@@ -90,8 +90,15 @@ describe("App", () => {
     expect(html).toContain("Create monitor")
   })
 
-  it("shows the new auto test page with a starter script on the Script tab", async () => {
+  it("opens the new auto test page on Describe it, with the AI form", async () => {
     const html = await renderAt("/auto-tests/new")
+    expect(html).toMatch(/data-tab="describe"[^>]*aria-current="page"/)
+    expect(html).toContain("What should it check?")
+    expect(html).toContain("Write it for me")
+  })
+
+  it("shows the new auto test page with a starter script on the Script tab", async () => {
+    const html = await renderAt("/auto-tests/new?tab=script")
     expect(html).toContain("New auto test")
     expect(html).toContain('aria-label="Auto test script"')
     expect(html).toMatch(/data-tab="script"[^>]*aria-current="page"/)

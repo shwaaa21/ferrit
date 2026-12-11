@@ -166,6 +166,8 @@ export const alertNotifications = pgTable(
     status: text("status").notNull(),
     sentAt: text("sent_at").notNull(),
     providerMessageId: text("provider_message_id"),
+    /** Why delivery failed, when `status` is failed. */
+    error: text("error"),
   },
   (t) => [index("idx_alert_notifications_monitor_id").on(t.monitorId, t.sentAt)],
 )
@@ -215,4 +217,54 @@ export const teamSecrets = pgTable(
       .references(() => users.id),
   },
   (t) => [primaryKey({ columns: [t.teamId, t.name] })],
+)
+
+/** A team's AI provider settings (docs/auto-tests.md §6.5). The key is encrypted like team secrets. */
+export const teamAiSettings = pgTable("team_ai_settings", {
+  teamId: text("team_id")
+    .primaryKey()
+    .references(() => teams.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  baseUrl: text("base_url"),
+  keyCiphertext: text("key_ciphertext").notNull(),
+  keyLast4: text("key_last4").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  updatedByUserId: text("updated_by_user_id")
+    .notNull()
+    .references(() => users.id),
+})
+
+/** Every version of an auto test's script, newest last, so any change (by a person or an AI fix) can be undone. */
+export const autoTestScriptVersions = pgTable(
+  "auto_test_script_versions",
+  {
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    script: text("script").notNull(),
+    createdAt: text("created_at").notNull(),
+    /** `user` or `ai`. */
+    authorKind: text("author_kind").notNull(),
+    /** The user who made (or approved) it. Null for a fix applied automatically. */
+    authorUserId: text("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    note: text("note"),
+  },
+  (t) => [primaryKey({ columns: [t.monitorId, t.version] })],
+)
+
+/** The AI's verdict on an auto test that started failing (docs/auto-tests.md §6.4a), once per incident. */
+export const autoTestTriages = pgTable(
+  "auto_test_triages",
+  {
+    id: text("id").primaryKey(),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    checkId: text("check_id").notNull(),
+    createdAt: text("created_at").notNull(),
+    resultJson: text("result_json").notNull(),
+  },
+  (t) => [index("idx_auto_test_triages_monitor").on(t.monitorId, t.createdAt)],
 )

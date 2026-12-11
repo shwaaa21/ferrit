@@ -60,3 +60,22 @@ export const validateModelChoice = (choice: ModelChoice): ReadonlyArray<string> 
 
 /** How a saved key is shown back: never the key, only its last four characters. */
 export const maskKey = (key: string): string => (key.length <= 4 ? "••••" : `••••${key.slice(-4)}`)
+
+/**
+ * How well a model does on Ferrit's evaluation set (docs/auto-tests.md §6.6).
+ * Models are rated, not restricted: a team may pick any model its provider
+ * offers. Update this only from an evaluation run.
+ */
+export type ModelRating = "recommended" | "works" | "untested"
+
+export const MODEL_RATINGS: Readonly<Record<string, Exclude<ModelRating, "untested">>> = {
+  "claude-opus-5-5": "recommended",
+}
+
+export const ratingFor = (model: string): ModelRating => MODEL_RATINGS[model.trim()] ?? "untested"
+
+export const RATING_LABELS: Record<ModelRating, string> = {
+  recommended: "Recommended",
+  works: "Works",
+  untested: "Untested",
+}

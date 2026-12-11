@@ -17,6 +17,7 @@ import { MonitorPage } from "./routes/MonitorPage.ts"
 import { NewAutoTestPage } from "./routes/NewAutoTestPage.ts"
 import { SecretsSettings } from "./components/autotest/SecretsSettings.ts"
 import { RunnerSettings } from "./components/autotest/RunnerSettings.ts"
+import { AiSettings } from "./components/autotest/AiSettings.ts"
 import { PageTabs } from "./components/ui/tabs.ts"
 import { AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
@@ -235,7 +236,7 @@ export const AppNoDeps = Html.component({
               onInput: (query) => AppMessage.RequestedQueryChange({ query }),
             }),
             sx(h.a.attr("href", AppRoute.NewMonitor.href()), styles.secondaryLink).children("New HTTP monitor"),
-            sx(h.a.attr("href", AppRoute.NewAutoTest.href({ search: { tab: "script" } })), styles.newAutoTest).children("New auto test"),
+            sx(h.a.attr("href", AppRoute.NewAutoTest.href()), styles.newAutoTest).children("New auto test"),
           ],
         }),
         PageTabs(h, {
@@ -333,11 +334,14 @@ export const AppNoDeps = Html.component({
               active: route.search.tab,
               tabs: [
                 { id: "secrets", label: "Secrets", href: AppRoute.Settings.href({ search: { tab: "secrets" } }) },
+                { id: "ai", label: "AI", href: AppRoute.Settings.href({ search: { tab: "ai" } }) },
                 { id: "runner", label: "Test runner", href: AppRoute.Settings.href({ search: { tab: "runner" } }) },
               ],
             }),
             route.search.tab === "runner"
               ? RunnerSettings(h, { props: {} })
+              : route.search.tab === "ai"
+              ? AiSettings(h, { props: { teamId: activeTeamId } })
               : SecretsSettings(h, { props: { teamId: activeTeamId } }),
           ],
           NotFound: () => [

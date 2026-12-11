@@ -122,8 +122,12 @@ export class CheckerService extends Context.Service<CheckerService, {
         /** After any check: update the monitor's status and schedule, then let alerting decide. */
         const recordOutcome = Effect.fn("CheckerService.recordOutcome")(function*(monitor: Monitor, result: CheckResult) {
           const now = yield* clock.now
+          // Re-read it: an auto test can run for minutes, and its script may have
+          // been edited (or fixed) meanwhile. Only the status fields change here.
+          const latest = yield* monitors.findById(monitor.id)
+          const current = latest._tag === "Some" ? latest.value : monitor
           yield* monitors.update(new Monitor({
-            ...monitor,
+            ...current,
             lastCheckAt: result.checkedAt,
             lastStatus: result.success ? ("up" as const) : ("down" as const),
             nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes),

@@ -5,6 +5,8 @@ import type { AutoTestSettings } from "../domain/autotest/AutoTestSettings.ts"
 import type { NotAuthorized, RepositoryError } from "../domain/errors.ts"
 import { NotFound, QuotaExceeded, ValidationError } from "../domain/errors.ts"
 import { PolicyService } from "./PolicyService.ts"
+import { ScriptVersionRepository } from "./autotest/ScriptHistoryRepository.ts"
+import type { ScriptAuthor } from "../domain/autotest/ScriptHistory.ts"
 import { Clock } from "./Clock.ts"
 import { IdGenerator } from "./IdGenerator.ts"
 import { MonitorRepository } from "./MonitorRepository.ts"
@@ -35,6 +37,11 @@ export interface UpdateMonitorPatch {
   readonly expectedStatus?: string | undefined
   readonly headers?: Readonly<Record<string, string>> | undefined
   readonly paused?: boolean | undefined
+  /**
+   * Who a script change is recorded as, and why. Not from requests: set by
+   * Ferrit when an AI fix is applied or a change is undone. Default: the actor.
+   */
+  readonly scriptVersion?: { readonly author: ScriptAuthor; readonly note?: string } | undefined
 }
 
 export const MAX_MONITORS_PER_TEAM = 50
@@ -72,6 +79,8 @@ export class MonitorService extends Context.Service<MonitorService, {
       const policy = yield* PolicyService
       const clock = yield* Clock
       const ids = yield* IdGenerator
+      // Optional: every script version is kept when a history store is present (docs/auto-tests.md §6.4a).
+      const versions = yield* Effect.serviceOption(ScriptVersionRepository)
 
       const create = Effect.fn("MonitorService.create")(function*(
         input: CreateMonitorInput,
@@ -102,6 +111,9 @@ export class MonitorService extends Context.Service<MonitorService, {
           updatedAt: now,
         })
         yield* monitors.create(monitor)
+        if (versions._tag === "Some" && monitor.script !== undefined) {
+          yield* versions.value.append(monitor.id, monitor.script, { kind: "user", userId: actorUserId }, now)
+        }
         return monitor
       })
 
@@ -189,6 +201,15 @@ export class MonitorService extends Context.Service<MonitorService, {
           updatedAt: now,
         })
         yield* monitors.update(updated)
+        if (versions._tag === "Some" && scriptChanged && updated.script !== undefined) {
+          yield* versions.value.append(
+            id,
+            updated.script,
+            patch.scriptVersion?.author ?? { kind: "user", userId: actorUserId },
+            now,
+            ...(patch.scriptVersion?.note === undefined ? [] : [patch.scriptVersion.note]),
+          )
+        }
         return updated
       })
 

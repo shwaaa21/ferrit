@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex"
 import { sx } from "../sx.ts"
 import { tokens } from "../tokens.stylex.ts"
 import { ApiError, ApiIssue } from "../api/client.ts"
-import { BrowserNameSchema, deleteMonitor, DeviceSchema, runCheckNow, updateMonitor, type CheckRow, type MonitorDetail, type MonitorPatch } from "../api/autoTests.ts"
+import { AutoTestSettingsSchema, BrowserNameSchema, deleteMonitor, DeviceSchema, runCheckNow, updateMonitor, type CheckRow, type MonitorDetail, type MonitorPatch } from "../api/autoTests.ts"
 import { CheckHistory, AutoTestOptionsQuery, AutoTestRunQuery, MonitorDetailQuery } from "../api/autoTestQueries.ts"
 import { Monitors, TeamChecks } from "../api/queries.ts"
 import { AppNavigation, AppRoute, MonitorTab } from "../routes.ts"
@@ -19,6 +19,11 @@ import { fieldStyles } from "../components/fieldStyles.ts"
 import { ScriptEditor, scriptIssues } from "../components/autotest/ScriptEditor.ts"
 import { AutoTestSettingsFields } from "../components/autotest/AutoTestSettingsFields.ts"
 import { AutoTestRunView } from "../components/autotest/AutoTestRunView.ts"
+import { DescribeJob, DescribeMessages, lastSeq, mergeJob, POLL_EVERY_MS, pollCommand, stopCommand, type DescribeReplies } from "../components/autotest/DescribeIt.ts"
+import { FixPanel, startFixCommand } from "../components/autotest/FixIt.ts"
+import { TriageCard } from "../components/autotest/TriageCard.ts"
+import { ScriptHistory } from "../components/autotest/ScriptHistory.ts"
+import { AlertSettings } from "../components/autotest/AlertSettings.ts"
 import { AUTO_TEST_INTERVALS } from "./NewAutoTestPage.ts"
 
 // /monitors/:id — one monitor, HTTP or auto test, in tabs: Overview, Runs
@@ -50,8 +55,42 @@ export const MonitorPageMessage = UiSchema.TaggedEnum({
   ClickedConfirmDelete: {},
   SucceededDeleteMonitor: {},
   FailedDeleteMonitor: { message: Schema.String },
+  ClickedSuggestFix: { checkId: Schema.String },
+  ClickedStopFix: {},
+  ClickedApplyFix: {},
+  ClickedDismissFix: {},
+  ...DescribeMessages,
 })
 export type MonitorPageMessage = typeof MonitorPageMessage.Type
+
+const fixReplies: DescribeReplies<MonitorPageMessage> = {
+  started: (job) => MonitorPageMessage.SucceededStartJob({ job }),
+  startFailed: (message, needsSetup) => MonitorPageMessage.FailedStartJob({ message, needsSetup }),
+  polled: (job) => MonitorPageMessage.PolledJob({ job }),
+  pollFailed: (message) => MonitorPageMessage.FailedPollJob({ message }),
+}
+
+/** Asks the AI for a fix to a failed run (docs/auto-tests.md §6.4). */
+export class StartFix extends Command.Service<StartFix>()("monitors/StartFix", {
+  args: { monitorId: Schema.String, checkId: Schema.String },
+  success: MonitorPageMessage,
+}) {
+  static readonly layer = this.toLayer(startFixCommand(fixReplies))
+}
+
+export class PollFix extends Command.Service<PollFix>()("monitors/PollFix", {
+  args: { jobId: Schema.String, after: Schema.Number, delayMs: Schema.Number },
+  success: MonitorPageMessage,
+}) {
+  static readonly layer = this.toLayer(pollCommand(fixReplies))
+}
+
+export class StopFix extends Command.Service<StopFix>()("monitors/StopFix", {
+  args: { jobId: Schema.String },
+  success: MonitorPageMessage,
+}) {
+  static readonly layer = this.toLayer(stopCommand(fixReplies))
+}
 
 const apiError = (cause: unknown, fallback: string): ApiError => cause instanceof ApiError ? cause : new ApiError({ status: 0, message: fallback })
 
@@ -80,17 +119,14 @@ export class SaveMonitor extends Command.Service<SaveMonitor>()("monitors/SaveMo
     url: Schema.optionalKey(Schema.String),
     script: Schema.optionalKey(Schema.String),
     intervalMinutes: Schema.optionalKey(Schema.Number),
-    browser: Schema.optionalKey(BrowserNameSchema),
-    device: Schema.optionalKey(DeviceSchema),
+    /** The whole settings object: the server replaces it, so unchanged fields must be sent too. */
+    autoTestSettings: Schema.optionalKey(AutoTestSettingsSchema),
     paused: Schema.optionalKey(Schema.Boolean),
   },
   success: MonitorPageMessage,
 }) {
-  static readonly layer = this.toLayer(({ id, teamId, browser, device, ...rest }) => {
-    const patch: MonitorPatch = {
-      ...rest,
-      ...(browser !== undefined && device !== undefined ? { autoTestSettings: { browser, device } } : {}),
-    }
+  static readonly layer = this.toLayer(({ id, teamId, ...rest }) => {
+    const patch: MonitorPatch = rest
     return Effect.tryPromise({ try: () => updateMonitor(id, patch), catch: (cause) => apiError(cause, "Couldn't save the monitor") }).pipe(
       Effect.tap(() => Effect.all([MonitorDetailQuery.invalidate({ id }), Monitors.invalidate({ teamId })])),
       Effect.match({
@@ -204,6 +240,12 @@ export const MonitorPageNoDeps = Html.component({
     saved: Schema.NullOr(Schema.String),
     serverIssues: Schema.Array(ApiIssue),
     confirmingDelete: Schema.Boolean,
+    /** Suggest a fix: the AI's job for this page, and whether its fix was applied. */
+    fixJob: Schema.NullOr(DescribeJob),
+    fixError: Schema.NullOr(Schema.String),
+    fixNeedsSetup: Schema.Boolean,
+    applyingFix: Schema.Boolean,
+    fixApplied: Schema.Boolean,
   }),
   message: MonitorPageMessage,
   queries: {
@@ -233,8 +275,32 @@ export const MonitorPageNoDeps = Html.component({
     saved: null,
     serverIssues: [],
     confirmingDelete: false,
+    fixJob: null,
+    fixError: null,
+    fixNeedsSetup: false,
+    applyingFix: false,
+    fixApplied: false,
   }),
   update: {
+    ClickedSuggestFix: ($, { checkId }) =>
+      $.evolve({ fixJob: null, fixError: null, fixNeedsSetup: false, fixApplied: false }).run(StartFix.make({ monitorId: $.props.id, checkId })),
+    SucceededStartJob: ($, { job }) =>
+      $.evolve({ fixJob: mergeJob(null, job) }).run(PollFix.make({ jobId: job.id, after: 0, delayMs: POLL_EVERY_MS })),
+    FailedStartJob: ($, { message, needsSetup }) => $.evolve({ fixError: message, fixNeedsSetup: needsSetup }),
+    PolledJob: ($, { job }) => {
+      if ($.model.fixJob === null || $.model.fixJob.id !== job.id) return $.model
+      const merged = mergeJob($.model.fixJob, job)
+      const next = $.evolve({ fixJob: merged, fixError: null })
+      return merged.status === "running" ? next.run(PollFix.make({ jobId: job.id, after: lastSeq(merged), delayMs: POLL_EVERY_MS })) : next
+    },
+    FailedPollJob: ($, { message }) => $.evolve({ fixError: message }),
+    ClickedStopFix: ($) => $.model.fixJob === null ? $.model : $.run(StopFix.make({ jobId: $.model.fixJob.id })),
+    ClickedApplyFix: ($) => {
+      const script = $.model.fixJob?.repair?.script
+      if (script === undefined) return $.model
+      return $.evolve({ applyingFix: true, error: null, saved: null }).run(SaveMonitor.make({ id: $.props.id, teamId: $.props.teamId, script }))
+    },
+    ClickedDismissFix: ($) => $.evolve({ fixJob: null, fixError: null, fixNeedsSetup: false, fixApplied: false }),
     ClickedRunNow: ($) => $.evolve({ error: null, saved: null }).run(RunCheck.make({ id: $.props.id, teamId: $.props.teamId })),
     SucceededRunCheck: ($, { checkId }) =>
       $.run(AppNavigation.Monitor.push({ params: { id: $.props.id }, search: { tab: "runs", check: checkId } }).pipe(Command.asNoop)),
@@ -272,7 +338,13 @@ export const MonitorPageNoDeps = Html.component({
         name,
         intervalMinutes: $.model.draftInterval ?? m.intervalMinutes,
         ...(autoTest
-          ? { browser: $.model.draftBrowser ?? m.autoTestSettings?.browser ?? "chromium", device: $.model.draftDevice ?? m.autoTestSettings?.device ?? "desktop" }
+          ? {
+            autoTestSettings: {
+              ...m.autoTestSettings,
+              browser: $.model.draftBrowser ?? m.autoTestSettings?.browser ?? "chromium",
+              device: $.model.draftDevice ?? m.autoTestSettings?.device ?? "desktop",
+            },
+          }
           : { url: ($.model.draftUrl ?? m.url).trim() }),
       }))
     },
@@ -286,9 +358,11 @@ export const MonitorPageNoDeps = Html.component({
         draftInterval: null,
         error: null,
         serverIssues: [],
-        saved: "Saved.",
+        saved: $.model.applyingFix ? "Fix applied." : "Saved.",
+        applyingFix: false,
+        fixApplied: $.model.applyingFix || $.model.fixApplied,
       }),
-    FailedSaveMonitor: ($, { message, issues }) => $.evolve({ error: message, serverIssues: issues }),
+    FailedSaveMonitor: ($, { message, issues }) => $.evolve({ error: message, serverIssues: issues, applyingFix: false }),
 
     ClickedPauseToggle: ($) => {
       const monitor = $.queries.monitor
@@ -381,6 +455,9 @@ export const MonitorPageNoDeps = Html.component({
       )
 
     const overview = sx(h.div, styles.panel).children(
+      autoTest && monitor.script !== undefined
+        ? TriageCard(h, { props: { monitorId: monitor.id, script: monitor.script, failing: monitor.lastStatus === "down" } })
+        : null,
       sx(h.div, styles.grid).children(
         stat(autoTest ? "Starts at" : "URL", monitor.url, true),
         stat("Runs every", every(monitor.intervalMinutes)),
@@ -425,7 +502,25 @@ export const MonitorPageNoDeps = Html.component({
             shownCheckId === undefined
               ? sx(h.p, styles.muted).children(historyLoaded ? "No runs yet. Use Run now to try it." : "Loading…")
               : AsyncResult.isSuccess(runResult)
-              ? AutoTestRunView(h, runResult.value)
+              ? h.div.children(
+                AutoTestRunView(h, runResult.value),
+                runResult.value.result.status === "failed"
+                  ? FixPanel(h, {
+                    job: model.fixJob,
+                    error: model.fixError,
+                    needsSetup: model.fixNeedsSetup,
+                    available: !AsyncResult.isSuccess(h.queries.options) || h.queries.options.value.ai !== false,
+                    starting: h.isRunning(StartFix),
+                    applying: model.applyingFix,
+                    applied: model.fixApplied,
+                  }, {
+                    onStart: () => MonitorPageMessage.ClickedSuggestFix({ checkId: runResult.value.checkId }),
+                    onStop: () => MonitorPageMessage.ClickedStopFix(),
+                    onApply: () => MonitorPageMessage.ClickedApplyFix(),
+                    onDismiss: () => MonitorPageMessage.ClickedDismissFix(),
+                  })
+                  : null,
+              )
               : sx(h.p, styles.muted).children(runResult._tag === "Failure" ? "This run's details aren't available." : "Loading the run…"),
           ),
         )
@@ -444,7 +539,7 @@ export const MonitorPageNoDeps = Html.component({
     )
 
     // --- Script ----------------------------------------------------------------------
-    const script = Card(h).children(
+    const scriptCard = Card(h).children(
       CardHeader(h).children(
         CardTitle(h).children("Script"),
         CardDescription(h).children("One action per line; # starts a step. Saving starts a fresh schedule."),
@@ -464,6 +559,8 @@ export const MonitorPageNoDeps = Html.component({
           ),
       ),
     )
+
+    const script = sx(h.div, styles.panel).children(scriptCard, ScriptHistory(h, { props: { monitorId: monitor.id } }))
 
     // --- Settings -------------------------------------------------------------------
     const settings = sx(h.div, styles.panel).children(
@@ -509,6 +606,12 @@ export const MonitorPageNoDeps = Html.component({
           ),
         ),
       ),
+      AlertSettings(h, {
+        props: {
+          monitorId: monitor.id,
+          autoTestSettings: autoTest ? { browser: "chromium" as const, device: "desktop" as const, ...monitor.autoTestSettings } : null,
+        },
+      }),
       Card(h).children(
         CardHeader(h).children(
           CardTitle(h).children(monitor.paused ? "Paused" : "Running on schedule"),
@@ -548,6 +651,9 @@ export const MonitorPageNoDeps = Html.component({
 })
 
 export const MonitorPage = Component.provide(MonitorPageNoDeps, [
+  StartFix.layer,
+  PollFix.layer,
+  StopFix.layer,
   RunCheck.layer,
   SaveMonitor.layer,
   DeleteMonitor.layer,

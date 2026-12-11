@@ -15,10 +15,10 @@ export type MonitorKindFilter = typeof MonitorKindFilter.Type
 export const MonitorTab = Schema.Literals(["overview", "runs", "script", "settings"])
 export type MonitorTab = typeof MonitorTab.Type
 
-export const NewAutoTestTab = Schema.Literals(["script", "settings"])
+export const NewAutoTestTab = Schema.Literals(["describe", "record", "script", "settings"])
 export type NewAutoTestTab = typeof NewAutoTestTab.Type
 
-export const SettingsTab = Schema.Literals(["secrets", "runner"])
+export const SettingsTab = Schema.Literals(["secrets", "ai", "runner"])
 export type SettingsTab = typeof SettingsTab.Type
 
 // Tabs live in the URL like the list's filters: a tab can be linked to, Back
@@ -48,7 +48,7 @@ export const AppRoute = Route.union({
     params: { id: Schema.String },
     search: { tab: tab(MonitorTab, "overview"), check: Schema.optional(Schema.String) },
   }),
-  NewAutoTest: Route.make("/auto-tests/new", { search: { tab: tab(NewAutoTestTab, "script") } }),
+  NewAutoTest: Route.make("/auto-tests/new", { search: { tab: tab(NewAutoTestTab, "describe") } }),
   Teams: Route.make("/teams"),
   Settings: Route.make("/settings", { search: { tab: tab(SettingsTab, "secrets") } }),
   NotFound: Route.make("/*"),

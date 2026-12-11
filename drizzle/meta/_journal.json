@@ -22,6 +22,20 @@
       "when": 1796929059490,
       "tag": "0002_auto_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796979836926,
+      "tag": "0003_ai_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796981197973,
+      "tag": "0004_triage_and_history",
+      "breakpoints": true
     }
   ]
 }

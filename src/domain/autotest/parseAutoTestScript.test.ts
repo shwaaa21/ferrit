@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Action, ParseResult } from "./AutoTestScript.ts"
 import { hasErrors } from "./AutoTestScript.ts"
-import { describeAction, parseAutoTestScript } from "./parseAutoTestScript.ts"
+import { describeAction, parseAutoTestScript, parseScriptLine } from "./parseAutoTestScript.ts"
 
 const START = "Go to https://shop.example.com\n"
 
@@ -383,5 +383,38 @@ Type "shoes" into "Search" using xpath "//input[@name='q']"`
     const strip = (as: ReadonlyArray<Action>) => as.map(({ line: _line, ...rest }) => rest)
     expect(strip(second.script.steps.flatMap((s) => s.actions))).toEqual(strip(actions))
     expect(describeAction(actions[5]!)).toBe('Click the second link "Read more"')
+  })
+})
+
+describe("parseScriptLine (one line at a time, for the authoring agent)", () => {
+  const fresh = { line: 1, remembered: new Set<string>(), hasBase: false }
+  const started = { line: 4, remembered: new Set(["order"]), hasBase: true }
+
+  it("parses one action line with the line number it's given", () => {
+    const result = parseScriptLine('Click the button "Add to basket"', started)
+    expect(result.ok && result.action).toMatchObject({ _tag: "Click", line: 4, target: { _tag: "Text", text: "Add to basket", kind: "button" } })
+  })
+
+  it("needs a Go to with a full URL before anything else", () => {
+    expect(parseScriptLine('Click "Sign in"', fresh)).toEqual({ ok: false, message: expect.stringContaining('"Go to"') })
+    expect(parseScriptLine("Go to /basket", fresh)).toEqual({ ok: false, message: expect.stringContaining("full URL") })
+    expect(parseScriptLine("Go to https://shop.example.com", fresh).ok).toBe(true)
+    expect(parseScriptLine("Go to /basket", started).ok).toBe(true)
+  })
+
+  it("allows values remembered by earlier lines, and explains unknown ones", () => {
+    expect(parseScriptLine('Expect to see "{{order}}"', started).ok).toBe(true)
+    expect(parseScriptLine('Expect to see "{{total}}"', started)).toEqual({ ok: false, message: expect.stringContaining("{{total}} isn't defined") })
+  })
+
+  it("rejects headings, blank lines and several lines at once", () => {
+    expect(parseScriptLine("# Checkout", started).ok).toBe(false)
+    expect(parseScriptLine("  ", started).ok).toBe(false)
+    expect(parseScriptLine('Click "A"\nClick "B"', started)).toEqual({ ok: false, message: "Send one line at a time." })
+  })
+
+  it("explains a line it doesn't understand, as the editor would", () => {
+    const result = parseScriptLine('Clik "Sign in"', started)
+    expect(result.ok).toBe(false)
   })
 })

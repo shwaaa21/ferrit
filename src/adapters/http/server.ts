@@ -23,6 +23,20 @@ import { PlaywrightBrowserRunner } from "../browser/PlaywrightBrowserRunner.ts"
 import { BrowserRunner, DEVICES, type BrowserName } from "../../application/autotest/BrowserRunner.ts"
 import { AutoTestRunRepository } from "../../application/autotest/AutoTestRunRepository.ts"
 import { TeamSecretsService } from "../../application/secrets/TeamSecretsService.ts"
+import { ModelProviders, type ProviderAdapter } from "../../application/ai/ModelProviders.ts"
+import type { ProviderId } from "../../domain/ai/ModelChoice.ts"
+import { TeamAiService } from "../../application/ai/TeamAiService.ts"
+import { AiJobService } from "../../application/ai/AiJobService.ts"
+import { anthropicAdapter } from "../ai/AnthropicLanguageModel.ts"
+import { DrizzleAiSettingsStore } from "../persistence/drizzle/DrizzleAiSettingsStore.ts"
+import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
+import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
+import { AlertService } from "../../application/AlertService.ts"
+import { EmailService } from "../../application/EmailService.ts"
+import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
+import { ScriptHistoryService } from "../../application/autotest/ScriptHistoryService.ts"
+import { RecorderService } from "../../application/autotest/RecorderService.ts"
+import type { RecorderInput } from "../../application/autotest/BrowserRunner.ts"
 import { BROWSERS } from "../../domain/autotest/AutoTestSettings.ts"
 import { createAuth, type FerritAuth } from "../auth/betterAuth.ts"
 import { toHttpError } from "./errorMap.ts"
@@ -50,6 +64,10 @@ const ReposLive = Layer.mergeAll(
   DrizzleTeamMemberRepositoryLayer,
   DrizzleMonitorRepositoryLayer,
   DrizzleCheckRepositoryLayer,
+  DrizzleAlertChannelRepositoryLayer,
+  DrizzleAlertNotificationRepositoryLayer,
+  DrizzleScriptVersionRepositoryLayer,
+  DrizzleTriageRepositoryLayer,
 )
 
 export interface AutoTestServerOptions {
@@ -61,12 +79,14 @@ export interface AutoTestServerOptions {
   readonly allowPrivateNetwork?: boolean
 }
 
-const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey">) => {
+const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders">) => {
   const infra = InfraLive(databaseUrl)
   const repos = Layer.mergeAll(
     ReposLive,
     DrizzleAutoTestRunRepositoryLayer,
-    ...(options.secretsEncryptionKey === undefined ? [] : [DrizzleSecretStore.layer(Redacted.make(options.secretsEncryptionKey))]),
+    ...(options.secretsEncryptionKey === undefined
+      ? []
+      : [DrizzleSecretStore.layer(Redacted.make(options.secretsEncryptionKey)), DrizzleAiSettingsStore.layer(Redacted.make(options.secretsEncryptionKey))]),
   ).pipe(Layer.provideMerge(infra))
   const autoTests = options.autoTests === false ? undefined : (options.autoTests ?? {})
   const runner = autoTests === undefined
@@ -75,15 +95,29 @@ const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "au
       ...(autoTests.browsers !== undefined ? { browsers: autoTests.browsers } : {}),
       ...(autoTests.maxConcurrentRuns !== undefined ? { maxConcurrentRuns: autoTests.maxConcurrentRuns } : {}),
     })]
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, ...runner)
-  const withPolicy = PolicyService.layer.pipe(Layer.provideMerge(deps))
-  const checker = CheckerService.layerWithOptions({ blockPrivateNetwork: autoTests?.allowPrivateNetwork !== true })
+  // AI providers this server can talk to (ADR-020). Add an adapter here to offer another.
+  const providers = ModelProviders.layer(options.aiProviders ?? { anthropic: anthropicAdapter() })
+  // Alert emails go to the log until a provider (SES) is wired in (M6).
+  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, EmailService.layerConsole, ...runner)
+  const allowPrivateNetwork = autoTests?.allowPrivateNetwork === true
+  // Each layer below sees the ones before it: policy → monitors and AI →
+  // triage → alerts (which ask triage) → the checker (which alerts).
+  const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
+  const hasKey = options.secretsEncryptionKey !== undefined
+  const ai = !hasKey
+    ? core
+    : autoTests === undefined
+    ? TeamAiService.layer.pipe(Layer.provideMerge(core))
+    : Layer.mergeAll(AiJobService.layerWithOptions({ allowPrivateNetwork }), AutoTestTriage.layerWithOptions({ allowPrivateNetwork })).pipe(
+      Layer.provideMerge(TeamAiService.layer.pipe(Layer.provideMerge(core))),
+    )
+  const alerts = AlertService.layer.pipe(Layer.provideMerge(ai))
   return Layer.mergeAll(
-    TeamServiceLive,
-    MonitorService.layer,
-    checker,
-    ...(options.secretsEncryptionKey === undefined ? [] : [TeamSecretsService.layer]),
-  ).pipe(Layer.provideMerge(Layer.mergeAll(withPolicy, deps)))
+    CheckerService.layerWithOptions({ blockPrivateNetwork: !allowPrivateNetwork }),
+    ScriptHistoryService.layer,
+    ...(autoTests === undefined ? [] : [RecorderService.layerWithOptions({ allowPrivateNetwork })]),
+    ...(hasKey ? [TeamSecretsService.layer] : []),
+  ).pipe(Layer.provideMerge(alerts))
 }
 
 /** Reads the auto test and secrets settings from the environment (dev server and integration tests). */
@@ -174,6 +208,24 @@ const readJsonBody = (req: IncomingMessage): Promise<Record<string, unknown> | u
     }
   })
 
+/** A recorder input from a JSON body, or undefined when it isn't one. */
+const recorderInput = (body: Record<string, unknown> | undefined): RecorderInput | undefined => {
+  switch (body?.["type"]) {
+    case "click":
+      return typeof body["x"] === "number" && typeof body["y"] === "number" ? { _tag: "Click", x: body["x"], y: body["y"] } : undefined
+    case "type":
+      return typeof body["text"] === "string" ? { _tag: "Type", text: body["text"] } : undefined
+    case "press":
+      return typeof body["key"] === "string" && /^[A-Za-z0-9+]{1,30}$/.test(body["key"]) ? { _tag: "Press", key: body["key"] } : undefined
+    case "select":
+      return typeof body["option"] === "string" ? { _tag: "Select", option: body["option"] } : undefined
+    case "goto":
+      return typeof body["url"] === "string" ? { _tag: "GoTo", url: body["url"] } : undefined
+    default:
+      return undefined
+  }
+}
+
 export interface StartServerOptions {
   /** Port to listen on. Use 0 for an ephemeral test port. */
   readonly port: number
@@ -190,6 +242,8 @@ export interface StartServerOptions {
   readonly autoTests?: AutoTestServerOptions | false
   /** Base64 32-byte key for team secrets. Without it, the secrets API is off and {{secret.*}} values are missing. */
   readonly secretsEncryptionKey?: string
+  /** AI provider adapters to offer. Default: Anthropic. Tests pass scripted ones. */
+  readonly aiProviders?: Partial<Record<ProviderId, ProviderAdapter>>
 }
 
 export const startServer = async (options: StartServerOptions): Promise<TestServer> => {
@@ -230,6 +284,8 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
     const autoTestRuns = yield* AutoTestRunRepository
     const runner = yield* Effect.serviceOption(BrowserRunner)
     const secrets = yield* Effect.serviceOption(TeamSecretsService)
+    const teamAi = yield* Effect.serviceOption(TeamAiService)
+    const aiJobs = yield* Effect.serviceOption(AiJobService)
 
     const url = new URL(req.url ?? "/", "http://localhost")
     const method = (req.method ?? "GET").toUpperCase()
@@ -342,8 +398,8 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       return {
         status: 200,
         payload: runner._tag === "Some"
-          ? { enabled: true, browsers: runner.value.browsers, devices: DEVICES, maxConcurrentRuns: runner.value.maxConcurrentRuns, secrets: secrets._tag === "Some" }
-          : { enabled: false, browsers: [], devices: DEVICES, maxConcurrentRuns: 0, secrets: secrets._tag === "Some" },
+          ? { enabled: true, browsers: runner.value.browsers, devices: DEVICES, maxConcurrentRuns: runner.value.maxConcurrentRuns, secrets: secrets._tag === "Some", ai: aiJobs._tag === "Some" }
+          : { enabled: false, browsers: [], devices: DEVICES, maxConcurrentRuns: 0, secrets: secrets._tag === "Some", ai: false },
       }
     }
 
@@ -402,6 +458,159 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       }
     }
 
+    // --- alerts (M4) ------------------------------------------------------------------
+
+    const alertsPath = /^\/api\/monitors\/([^/]+)\/alerts(\/history)?$/.exec(url.pathname)
+    if (alertsPath !== null) {
+      const id = alertsPath[1] as string
+      const alerts = yield* AlertService
+      if (alertsPath[2] === "/history" && method === "GET") {
+        const history = yield* alerts.listHistory(id, me.userId, 20)
+        return {
+          status: 200,
+          payload: history.map((n) => ({ id: n.id, kind: n.kind, recipient: n.recipient, status: n.status, sentAt: DateTime.formatIso(n.sentAt), ...(n.error === undefined ? {} : { error: n.error }) })),
+        }
+      }
+      if (alertsPath[2] === undefined && (method === "GET" || method === "PUT")) {
+        const channels = method === "GET"
+          ? yield* alerts.listRecipients(id, me.userId)
+          : yield* alerts.updateRecipients({ monitorId: id, emails: Array.isArray(body?.["emails"]) ? body["emails"].filter((e): e is string => typeof e === "string") : [] }, me.userId)
+        return { status: 200, payload: { emails: channels.map((c) => c.email) } }
+      }
+    }
+
+    // --- script history and AI triage (docs/auto-tests.md §6.4a) ----------------------
+
+    const versionsPath = /^\/api\/monitors\/([^/]+)\/script-versions(\/undo)?$/.exec(url.pathname)
+    if (versionsPath !== null) {
+      const id = versionsPath[1] as string
+      const history = yield* ScriptHistoryService
+      if (versionsPath[2] === undefined && method === "GET") {
+        const versions = yield* history.versions(id, me.userId)
+        return {
+          status: 200,
+          payload: versions.map((v) => ({ version: v.version, script: v.script, createdAt: DateTime.formatIso(v.createdAt), author: v.author, ...(v.note === undefined ? {} : { note: v.note }) })),
+        }
+      }
+      if (versionsPath[2] === "/undo" && method === "POST") {
+        return { status: 200, payload: toSafeJSON(yield* history.undo(id, me.userId)) }
+      }
+    }
+
+    const triagePath = /^\/api\/monitors\/([^/]+)\/triage(?:\/([^/]+)\/apply)?$/.exec(url.pathname)
+    if (triagePath !== null) {
+      const triage = yield* Effect.serviceOption(AutoTestTriage)
+      if (triage._tag === "None") return { status: 503, payload: { tag: "Unavailable", message: "AI triage needs auto tests and SECRETS_ENCRYPTION_KEY on this server." } }
+      const id = triagePath[1] as string
+      if (triagePath[2] === undefined && method === "GET") {
+        const latest = yield* triage.value.latest(id, me.userId)
+        return { status: 200, payload: Option.isNone(latest) ? null : { ...latest.value, createdAt: DateTime.formatIso(latest.value.createdAt) } }
+      }
+      if (triagePath[2] !== undefined && method === "POST") {
+        return { status: 200, payload: toSafeJSON(yield* triage.value.apply(id, triagePath[2], me.userId)) }
+      }
+    }
+
+    // --- recorder (docs/auto-tests.md §6.3) -----------------------------------------
+
+    const startRecording = /^\/api\/teams\/([^/]+)\/recordings$/.exec(url.pathname)
+    const recordingPath = /^\/api\/recordings\/([^/]+)\/(input|frame|finish)$/.exec(url.pathname)
+    if (startRecording !== null || recordingPath !== null) {
+      const recorder = yield* Effect.serviceOption(RecorderService)
+      if (recorder._tag === "None") return { status: 503, payload: { tag: "Unavailable", message: "Recording needs a browser runner on this server." } }
+      if (startRecording !== null && method === "POST") {
+        const view = yield* recorder.value.start(startRecording[1] as string, {
+          startUrl: String(body?.["startUrl"] ?? ""),
+          ...(typeof body?.["browser"] === "string" ? { browser: body["browser"] } : {}),
+          ...(typeof body?.["device"] === "string" ? { device: body["device"] } : {}),
+        }, me.userId)
+        return { status: 201, payload: view }
+      }
+      if (recordingPath !== null) {
+        const id = recordingPath[1] as string
+        if (recordingPath[2] === "frame" && method === "GET") {
+          const frame = yield* recorder.value.frame(id, me.userId)
+          if (Option.isNone(frame)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+          return { status: "binary", contentType: "image/jpeg", bytes: frame.value, noStore: true }
+        }
+        if (recordingPath[2] === "finish" && method === "POST") return { status: 200, payload: yield* recorder.value.finish(id, me.userId) }
+        if (recordingPath[2] === "input" && method === "POST") {
+          const input = recorderInput(body)
+          if (input === undefined) return { status: 400, payload: { tag: "ValidationError", message: "Send a click, some text, a key, an option or an address." } }
+          return { status: 200, payload: yield* recorder.value.record(id, input, me.userId) }
+        }
+      }
+    }
+
+    const tidyPath = /^\/api\/teams\/([^/]+)\/auto-tests\/tidy$/.exec(url.pathname)
+    if (tidyPath !== null && method === "POST") {
+      if (aiJobs._tag === "None") return { status: 503, payload: { tag: "Unavailable", message: "AI needs auto tests and SECRETS_ENCRYPTION_KEY on this server." } }
+      const job = yield* aiJobs.value.startTidy(tidyPath[1] as string, String(body?.["draft"] ?? ""), me.userId, {
+        ...(typeof body?.["browser"] === "string" ? { browser: body["browser"] } : {}),
+        ...(typeof body?.["device"] === "string" ? { device: body["device"] } : {}),
+      })
+      return { status: 202, payload: job }
+    }
+
+    // --- AI: settings and jobs (docs/auto-tests.md §6) -----------------------------
+
+    const teamAiPath = /^\/api\/teams\/([^/]+)\/ai$/.exec(url.pathname)
+    if (teamAiPath !== null) {
+      if (teamAi._tag === "None") {
+        return { status: 503, payload: { tag: "Unavailable", message: "AI settings need SECRETS_ENCRYPTION_KEY to be set on this server." } }
+      }
+      const teamId = teamAiPath[1] as string
+      if (method === "GET") return { status: 200, payload: yield* teamAi.value.get(teamId, me.userId) }
+      if (method === "PUT") {
+        const view = yield* teamAi.value.save(teamId, {
+          provider: String(body?.["provider"] ?? ""),
+          model: String(body?.["model"] ?? ""),
+          ...(typeof body?.["baseUrl"] === "string" ? { baseUrl: body["baseUrl"] } : {}),
+          ...(typeof body?.["apiKey"] === "string" && body["apiKey"] !== "" ? { apiKey: Redacted.make(body["apiKey"]) } : {}),
+        }, me.userId)
+        return { status: 200, payload: view }
+      }
+      if (method === "DELETE") {
+        yield* teamAi.value.remove(teamId, me.userId)
+        return { status: 204, payload: undefined }
+      }
+    }
+
+    const fixPath = /^\/api\/monitors\/([^/]+)\/fix$/.exec(url.pathname)
+    if (fixPath !== null && method === "POST") {
+      if (aiJobs._tag === "None") {
+        return { status: 503, payload: { tag: "Unavailable", message: "Fix suggestions need auto tests and SECRETS_ENCRYPTION_KEY on this server." } }
+      }
+      const job = yield* aiJobs.value.startRepair(fixPath[1] as string, me.userId, typeof body?.["checkId"] === "string" ? body["checkId"] : undefined)
+      return { status: 202, payload: job }
+    }
+
+    const authorPath = /^\/api\/teams\/([^/]+)\/auto-tests\/author$/.exec(url.pathname)
+    const jobPath = /^\/api\/ai-jobs\/([^/]+)$/.exec(url.pathname)
+    const jobStopPath = /^\/api\/ai-jobs\/([^/]+)\/stop$/.exec(url.pathname)
+    if (authorPath !== null || jobPath !== null || jobStopPath !== null) {
+      if (aiJobs._tag === "None") {
+        return { status: 503, payload: { tag: "Unavailable", message: "AI authoring needs auto tests and SECRETS_ENCRYPTION_KEY on this server." } }
+      }
+      if (authorPath !== null && method === "POST") {
+        const job = yield* aiJobs.value.startAuthoring(authorPath[1] as string, {
+          startUrl: String(body?.["startUrl"] ?? ""),
+          goal: String(body?.["goal"] ?? ""),
+          ...(typeof body?.["hints"] === "string" ? { hints: body["hints"] } : {}),
+          ...(typeof body?.["browser"] === "string" ? { browser: body["browser"] } : {}),
+          ...(typeof body?.["device"] === "string" ? { device: body["device"] } : {}),
+        }, me.userId)
+        return { status: 202, payload: job }
+      }
+      if (jobPath !== null && method === "GET") {
+        const after = Number(url.searchParams.get("after") ?? "0")
+        return { status: 200, payload: yield* aiJobs.value.get(jobPath[1] as string, me.userId, Number.isFinite(after) ? after : 0) }
+      }
+      if (jobStopPath !== null && method === "POST") {
+        return { status: 200, payload: yield* aiJobs.value.stop(jobStopPath[1] as string, me.userId) }
+      }
+    }
+
     return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
   })
 
@@ -429,7 +638,8 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
             send(res, 500, { tag: "InternalError", message: "Internal error" })
           })
         } else if ("bytes" in result && result.bytes !== undefined) {
-          res.writeHead(200, { "content-type": result.contentType ?? "application/octet-stream", "cache-control": "private, max-age=86400" })
+          const noStore = "noStore" in result && result.noStore === true
+          res.writeHead(200, { "content-type": result.contentType ?? "application/octet-stream", "cache-control": noStore ? "no-store" : "private, max-age=86400" })
           res.end(Buffer.from(result.bytes))
         } else if (typeof result.status === "number") {
           send(res, result.status, "payload" in result ? result.payload : undefined)

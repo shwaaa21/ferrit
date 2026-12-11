@@ -45,6 +45,11 @@ export class EmailError extends Schema.TaggedError<EmailError>()("EmailError", {
   retryable: Schema.Boolean,
 }) {}
 
+/** An AI feature was used by a team that hasn't connected an AI provider (Settings → AI). */
+export class AiNotConfigured extends Schema.TaggedError<AiNotConfigured>()("AiNotConfigured", {
+  message: Schema.String,
+}) {}
+
 /**
  * A call to a team's AI provider failed. `kind` says what to tell the user:
  * a bad key, the provider's rate limit, the provider being down, a refusal, a

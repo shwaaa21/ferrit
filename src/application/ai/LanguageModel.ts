@@ -12,6 +12,13 @@ export type ModelPart =
   | { readonly type: "image"; readonly mediaType: "image/png" | "image/jpeg"; readonly base64: string }
   | { readonly type: "tool_call"; readonly id: string; readonly name: string; readonly input: unknown }
   | { readonly type: "tool_result"; readonly callId: string; readonly content: string; readonly isError?: boolean }
+  /**
+   * Something only the provider understands (a reasoning block, a fallback
+   * marker). Callers keep it in the assistant message and send it back
+   * unchanged: some models check that their earlier reasoning comes back
+   * byte-for-byte, so conversations must only ever be appended to.
+   */
+  | { readonly type: "provider_data"; readonly provider: ProviderId; readonly data: unknown }
 
 export interface ModelMessage {
   readonly role: "user" | "assistant"
@@ -43,10 +50,16 @@ export interface ModelUsage {
 }
 
 export interface ModelResponse {
-  /** Text and tool calls, in the order the model produced them. */
-  readonly content: ReadonlyArray<Extract<ModelPart, { type: "text" | "tool_call" }>>
-  /** `tool_calls`: run the calls and send the results back. `length`: hit `maxOutputTokens`. */
-  readonly stop: "done" | "tool_calls" | "length"
+  /** Text, tool calls and provider data, in the order the model produced them. Append all of it to the conversation. */
+  readonly content: ReadonlyArray<Extract<ModelPart, { type: "text" | "tool_call" | "provider_data" }>>
+  /**
+   * `tool_calls`: run the calls and send the results back. `length`: hit
+   * `maxOutputTokens` (don't run tool calls from a cut-off reply). `refused`:
+   * the provider declined; don't run this turn's tool calls either.
+   */
+  readonly stop: "done" | "tool_calls" | "length" | "refused"
+  /** Which model answered, when the provider switched to a fallback model. */
+  readonly answeredBy?: string
   readonly usage: ModelUsage
 }
 

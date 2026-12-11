@@ -19,9 +19,11 @@
     "db:migrate": "node scripts/db-migrate.ts",
     "autotest:run": "node scripts/autotest-run.ts",
     "autotest:fixture": "node scripts/fixture-site.ts",
+    "ai:eval": "node scripts/ai-eval.ts",
     "db:psql": "docker compose exec db psql -U ferrit ferrit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@effect/platform-node": "4.1.7",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@6679263",

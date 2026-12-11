@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { maskKey, SUGGESTED_MODELS, validateModelChoice } from "./ModelChoice.ts"
+import { maskKey, ratingFor, SUGGESTED_MODELS, validateModelChoice } from "./ModelChoice.ts"
 
 describe("validateModelChoice", () => {
   it("accepts a provider and model", () => {
@@ -35,5 +35,13 @@ describe("maskKey", () => {
   it("shows only the last four characters", () => {
     expect(maskKey("sk-test-abcdef1234")).toBe("••••1234")
     expect(maskKey("abc")).toBe("••••")
+  })
+})
+
+describe("ratingFor", () => {
+  it("rates models from the evaluation set and calls the rest untested", () => {
+    expect(ratingFor("claude-opus-5-5")).toBe("recommended")
+    expect(ratingFor(" claude-opus-5-5 ")).toBe("recommended")
+    expect(ratingFor("some-other-model")).toBe("untested")
   })
 })

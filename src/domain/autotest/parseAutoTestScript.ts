@@ -522,6 +522,29 @@ export const parseAutoTestScript = (source: string): ParseResult => {
   return { script, issues: [...issues].sort((a, b) => a.line - b.line) }
 }
 
+/**
+ * One action line, checked against what earlier lines set up: values they
+ * remembered, and whether a full-URL Go to has run (so paths like /basket
+ * work). For the authoring agent's `run_line`, which runs a script one line
+ * at a time (docs/auto-tests.md §6.2). Headings and blank lines aren't actions.
+ */
+export const parseScriptLine = (
+  text: string,
+  context: { readonly line: number; readonly remembered: ReadonlySet<string>; readonly hasBase: boolean },
+): { readonly ok: true; readonly action: Action } | { readonly ok: false; readonly message: string } => {
+  const raw = normalizeQuotes(text).trim().replace(/\.$/, "").trim()
+  if (raw === "" || raw.startsWith("#") || raw.startsWith("//")) {
+    return { ok: false, message: "That's a heading, comment or blank line, not an action. Send one action, e.g. Click \"Sign in\"." }
+  }
+  if (raw.includes("\n")) return { ok: false, message: "Send one line at a time." }
+  const parsed = parseAction(raw, context.line) ?? fail(unknownAction(raw))
+  if (!parsed.ok) return { ok: false, message: parsed.message }
+  const action = parsed.value
+  if (!context.hasBase && action._tag !== "GoTo") return { ok: false, message: 'Start with a "Go to" line so the browser knows which page to open.' }
+  const problem = (action._tag === "GoTo" ? checkUrl(action.url, context.hasBase) : undefined) ?? checkVariables(action, context.remembered)
+  return problem === undefined ? { ok: true, action } : { ok: false, message: problem }
+}
+
 // --- describe-back ----------------------------------------------------------------
 
 const quote = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`

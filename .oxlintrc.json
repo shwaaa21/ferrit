@@ -19,7 +19,7 @@
       "rules": {
         "no-restricted-imports": ["error", {
           "patterns": [{
-            "group": ["**/adapters/**", "**/infrastructure/**", "**/ui/**", "drizzle-orm", "drizzle-orm/*", "pg", "better-auth", "better-auth/*", "alchemy", "alchemy/*"],
+            "group": ["**/adapters/**", "**/infrastructure/**", "**/ui/**", "drizzle-orm", "drizzle-orm/*", "pg", "better-auth", "better-auth/*", "alchemy", "alchemy/*", "@anthropic-ai/*", "playwright"],
             "message": "application/ depends on domain/ and effect only; implementations belong in adapters/ (AGENTS.md)."
           }]
         }]

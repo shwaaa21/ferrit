@@ -135,7 +135,7 @@
 
 ## ADR-019 — AI-first auto test authoring; deterministic runs
 
-- **Status**: Proposed, 2026-12-10. Design in `docs/auto-tests.md` §6.
+- **Status**: Accepted, 2026-12-11 (built as J6–J9). Design in `docs/auto-tests.md` §6.
 - **Decision**: Users describe an auto test in plain English (or record it), and an AI agent (on the team's chosen model; ADR-020) authors the script by driving Ferrit's own runner one script line at a time, then submits a script that is parsed and replayed before a person sees it. The same model suggests fixes for failing auto tests, shown as diffs for approval, and triages an auto test that fails twice in a row before its alert goes out: stale script (with a fix that has passed a replay) or genuinely broken site. Fixes never remove or weaken expectations, and are applied only with approval unless an auto test opts in to auto-applying verified fixes (versioned, with undo). Scheduled runs never call a model: they run the saved script.
 - **Reason**: Users shouldn't need to know selectors or even the script language to get a working auto test, but a monitor has to be repeatable, cheap per run and reviewable. Authoring with AI and running deterministically gets both. Restricting the agent to running script lines means its output is already proven in a real browser, and the parser's and runner's plain-English feedback is what the agent learns from.
 - **Alternatives**: The model drives the browser on every scheduled run (flexible, but non-deterministic, slow, costly at every interval, and sends customer pages to a model continuously). The model writes raw Playwright code (hard to review, needs sandboxing). Recorder only (no help with expectations, secrets or step structure; brittle when written in selectors).
@@ -143,7 +143,7 @@
 
 ## ADR-020 — Bring your own AI key; charge for infrastructure in run bands
 
-- **Status**: Proposed, 2026-12-10. Details in `docs/auto-tests.md` §6.5 and `docs/pricing.md`.
+- **Status**: Accepted, 2026-12-11 (BYOK built, Anthropic first). Details in `docs/auto-tests.md` §6.5 and `docs/pricing.md`.
 - **Decision**: Teams connect their own AI provider account and choose any model; Ferrit stores the key encrypted and calls the provider on the team's behalf. AI features depend on a provider-neutral `LanguageModel` port with one adapter per provider (Anthropic, OpenAI, Google, OpenAI-compatible), selected at run time through `ModelProviders`. Ferrit charges for what it runs itself — auto test runs (browser time), HTTP checks and artefact storage — in bands of auto test runs per month.
 - **Reason**: Model prices, quality and preferences change fast, and many teams already pay for a provider or must use a specific one. Keeping model usage on the team's own bill avoids reselling tokens with a margin and the risk of unpredictable AI costs on Ferrit's side, while infrastructure (the browsers) is what Ferrit actually operates and can price predictably. Dependency injection keeps every AI feature testable with a fake model and lets a new provider be added without touching the features.
 - **Alternatives**: Ferrit-paid AI built into plans (simple for users, but Ferrit carries volatile token costs and picks the model for everyone); a single provider (less code, but locks teams in). A Ferrit-hosted AI option for teams without a key may be added later as a metered extra.
