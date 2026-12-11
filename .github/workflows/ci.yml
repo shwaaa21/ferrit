@@ -1,0 +1,108 @@
+# CI: every pull request and every push to main.
+# Actions are pinned to commit SHAs, like every other dependency (ADR-017);
+# the comment beside each SHA says which release it is.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24" # matches docker/worker.Dockerfile
+  PNPM_VERSION: "10.17.1"
+
+jobs:
+  check:
+    name: Typecheck, lint, unit tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Fails if pnpm-lock.yaml doesn't match package.json, or if anything is
+      # pinned to a moving target (ERR_PNPM_TARBALL_INTEGRITY), per ADR-017.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      # tsc -b, then vite build.
+      - run: pnpm build
+
+  integration:
+    name: Integration tests (Postgres)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine # matches docker-compose.yml
+        env:
+          POSTGRES_USER: ferrit
+          POSTGRES_PASSWORD: ferrit
+          POSTGRES_DB: ferrit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ferrit -d ferrit"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Throwaway values for this job's own database; nothing here is secret.
+      DATABASE_URL: postgres://ferrit:ferrit@localhost:5432/ferrit?sslmode=disable
+      TEST_DATABASE_URL: postgres://ferrit:ferrit@localhost:5432/ferrit_test?sslmode=disable
+      BETTER_AUTH_SECRET: ci-only-secret-0123456789abcdef0123456789
+      SECRETS_ENCRYPTION_KEY: c72QRWD1+zNvJnVtmGOMklhq0GGGF9CaCkoJAoWnbMU=
+      AUTO_TESTS_ENABLED: "1"
+      AUTO_TEST_BROWSERS: chromium
+      # The tests' sites run on localhost.
+      AUTO_TESTS_ALLOW_PRIVATE_NETWORK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      # Auto test runs in these tests use a real Chromium.
+      - run: pnpm exec playwright install --with-deps chromium
+      # The separate test database, as docker/postgres/01-test-database.sql makes locally.
+      - name: Create the test database
+        run: psql "postgres://ferrit:ferrit@localhost:5432/ferrit" -c "CREATE DATABASE ferrit_test OWNER ferrit;"
+      - run: pnpm db:migrate --test
+      - run: pnpm test:integration
+
+  browser:
+    name: Browser tests (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      # Chromium only: the Firefox and WebKit tests skip themselves when those
+      # engines aren't installed.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser

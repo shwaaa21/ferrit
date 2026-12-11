@@ -19,7 +19,7 @@
 | M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
 | M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
 | Demo playground | ✅ | Public `/demo`: script editor, plain-English read-back step by step, static demo shop served same-origin; no server-side runs, "Run it for real" leads to sign-up (ADR-021); `/login` and `/signup` routes | Keep the visitor's script through sign-up so their first auto test starts from it |
-| M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
+| M6 Deployment | 🟡 | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`); CI on GitHub Actions | Alchemy stacks (provider-neutral, see M6), email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
 
@@ -31,7 +31,7 @@ monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
 2. **AI work onto the workers (J5b).** Describe it, Suggest a fix, tidy-up and recordings still run in the API process, on its own browser, with jobs kept in memory (lost on restart, one server only). Move them onto the job queue with their events in Postgres, and relay recording frames through the API, so they get the worker guards and survive restarts.
 3. **Monitor page (M5).** Uptime over 7 and 30 days, a latency chart, an HTTP monitor's headers (masked) with editing, and alert history (`AlertHistoryRow`).
 4. **Email delivery (M4).** An `EmailService` adapter behind the existing port: SES, Resend or plain SMTP, chosen by configuration so it isn't tied to one provider. Until then alerts only reach the log.
-5. **CI (M6 part 1).** GitHub Actions: `tsc -b`, `oxlint`, unit tests, `vite build`, integration tests against a Postgres service, browser tests with Chromium; `pnpm install --frozen-lockfile` (ADR-017).
+5. **CI (M6 part 1).** ✅ `.github/workflows/ci.yml`: `pnpm install --frozen-lockfile` (ADR-017), lint, unit tests, `tsc -b` + `vite build`; integration tests against a Postgres service; browser tests in Chromium. Actions pinned to commit SHAs. Firefox and WebKit browser tests don't run in CI yet (they skip when the engine isn't installed).
 6. **Teams (M2b).** Decide UQ-6, then create team / invite / remove / transfer, and replace the Teams placeholder.
 7. **Hardening (M6 part 2).** Header encryption at rest (UQ-5, reusing the secrets cipher), rate limits on sign-in, sign-up and creation (UQ-3), structured logs and metrics (queue depth, run durations, worker health).
 8. **Deployment with Alchemy (M6 part 3).** See M6 below: read the Alchemy 2.0 documentation first, then a preview stack on one provider and a second to prove the app isn't tied to it.
