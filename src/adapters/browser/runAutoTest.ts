@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from "playwright"
 import { Redacted } from "effect"
 import type { PageLook, ResolvedRunOptions } from "../../application/autotest/BrowserRunner.ts"
@@ -40,8 +43,8 @@ export interface Engine {
   readonly screenshot: () => Promise<Uint8Array | undefined>
   /** Whether the run was stopped by its time limit or cancelled. */
   readonly stopped: () => "timeout" | "aborted" | undefined
-  /** Collects the evidence and closes the context. Call once. */
-  readonly finish: () => Promise<RunEvidence>
+  /** Collects the evidence and closes the context; with `keepVideo`, includes the recording. Call once. */
+  readonly finish: (keepVideo?: boolean) => Promise<RunEvidence>
   /** The page actions run on now (it follows new tabs). For the recorder. */
   readonly page: () => Page
   readonly actionTimeoutMs: number
@@ -140,7 +143,12 @@ export const openEngine = async (browser: Browser, options: ResolvedRunOptions, 
   // Chrome one; Firefox and WebKit keep their own. Firefox has no mobile mode,
   // so it gets the mobile screen size and touch only.
   const { isMobile, ...deviceWithoutMobile } = DEVICE_CONTEXTS[options.device]
+  // Videos are recorded at most 1280 wide, and kept only for failed runs.
+  const viewport = deviceWithoutMobile.viewport ?? { width: 1280, height: 720 }
+  const scale = Math.min(1, 1280 / viewport.width)
+  const videoDir = options.recordVideo ? await mkdtemp(join(tmpdir(), "ferrit-video-")) : undefined
   const context: BrowserContext = await browser.newContext({
+    ...(videoDir === undefined ? {} : { recordVideo: { dir: videoDir, size: { width: Math.round(viewport.width * scale), height: Math.round(viewport.height * scale) } } }),
     ...(options.browser === "firefox" ? deviceWithoutMobile : { ...deviceWithoutMobile, ...(isMobile === undefined ? {} : { isMobile }) }),
     ...(options.browser === "chromium" ? { userAgent: userAgentFor(browser.version(), options.device) } : {}),
     extraHTTPHeaders: { ...options.extraHeaders },
@@ -215,6 +223,7 @@ export const openEngine = async (browser: Browser, options: ResolvedRunOptions, 
   })
 
   let page = await context.newPage()
+  const firstPage = page
   newPage = undefined
   let baseUrl: string | undefined
   const timeouts = { action: options.actionTimeoutMs, navigation: options.navigationTimeoutMs }
@@ -553,7 +562,7 @@ export const openEngine = async (browser: Browser, options: ResolvedRunOptions, 
   }
 
   let finished = false
-  const finish = async (): Promise<RunEvidence> => {
+  const finish = async (keepVideo = false): Promise<RunEvidence> => {
     finished = true
     clearTimeout(timer)
     deps.signal?.removeEventListener("abort", onAbort)
@@ -562,8 +571,13 @@ export const openEngine = async (browser: Browser, options: ResolvedRunOptions, 
     }
     const finalUrl = stopped === undefined ? mask(page.url()) : undefined
     const finalTitle = stopped === undefined ? await page.title().then(mask).catch(() => undefined) : undefined
+    const videoPath = keepVideo ? await firstPage.video()?.path().catch(() => undefined) : undefined
     await context.close().catch(() => undefined)
+    // The file is complete once the context has closed.
+    const video = videoPath === undefined ? undefined : await readFile(videoPath).then((bytes) => new Uint8Array(bytes), () => undefined)
+    if (videoDir !== undefined) await rm(videoDir, { recursive: true, force: true }).catch(() => undefined)
     return {
+      ...(video === undefined || video.length === 0 ? {} : { video }),
       browser: `${options.browser} ${browser.version()}`,
       startedAt: startedAt.toISOString(),
       durationMs: Date.now() - startedMs,
@@ -609,7 +623,7 @@ export const runAutoTest = async (browser: Browser, script: AutoTestScript, opti
       steps.push({ ...(step.title === undefined ? {} : { title: step.title }), line: step.line, status, actions: results })
     }
   } finally {
-    evidence = await engine.finish()
+    evidence = await engine.finish(failedLine !== undefined)
   }
   return {
     status: failedLine === undefined ? "passed" : "failed",

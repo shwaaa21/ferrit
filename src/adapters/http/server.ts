@@ -1,4 +1,10 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { hostname } from "node:os"
+import { BrowserWorker } from "../../application/jobs/BrowserWorker.ts"
+import { RetentionService } from "../../application/jobs/RetentionService.ts"
+import { DrizzleBrowserJobQueueLayer } from "../persistence/drizzle/DrizzleBrowserJobQueue.ts"
+import { DiskArtifactStore } from "../artifacts/DiskArtifactStore.ts"
+import { S3ArtifactStore, type S3ArtifactStoreConfig } from "../artifacts/S3ArtifactStore.ts"
 import { DateTime, Effect, Layer, ManagedRuntime, Option, Redacted, Schema } from "effect"
 import { Team } from "../../domain/Team.ts"
 import { CheckResult } from "../../domain/CheckResult.ts"
@@ -77,17 +83,68 @@ export interface AutoTestServerOptions {
   readonly maxConcurrentRuns?: number
   /** Let auto tests reach private and loopback addresses (local development only). Default false. */
   readonly allowPrivateNetwork?: boolean
+  /**
+   * Where queued auto test runs happen: `embedded`, a worker inside this
+   * server (one process, as in development), or `external`, separate
+   * `pnpm worker` processes. Default embedded.
+   */
+  readonly worker?: "embedded" | "external"
+  /** Runs one team may have going at once, across all workers. Default 2. */
+  readonly perTeam?: number
 }
 
-const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders">) => {
+/** A name for this process's worker in the queue: host, process and a random suffix. */
+const workerName = (): string => `${hostname()}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+
+/**
+ * Every service the API and the workers use. With a browser runner and an
+ * embedded worker, the worker's poll loop starts with the layer.
+ */
+type ServiceOptions = Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders" | "artifacts">
+
+/** Where screenshots and videos go: S3, a directory, or (none) inline in Postgres. */
+export type ArtifactOptions = { readonly kind: "disk"; readonly directory: string } | ({ readonly kind: "s3" } & S3ArtifactStoreConfig)
+
+const artifactLayer = (options: ArtifactOptions | undefined) =>
+  options === undefined ? [] : [options.kind === "disk" ? DiskArtifactStore.layer(options.directory) : S3ArtifactStore.layer(options)]
+
+export const ServicesLive = (databaseUrl: string, options: ServiceOptions) => {
+  const autoTests = options.autoTests === false ? undefined : (options.autoTests ?? {})
+  const core = CoreServicesLive(databaseUrl, options)
+  return autoTests === undefined || autoTests.worker === "external" ? core : withWorker(core, autoTests)
+}
+
+/** Adds a browser worker to the services, its poll loop starting with the layer. */
+export const withWorker = <A, E, R>(services: Layer.Layer<A, E, R>, autoTests: AutoTestServerOptions) => {
+  const worker = BrowserWorker.layer({
+    workerId: workerName(),
+    maxConcurrent: autoTests.maxConcurrentRuns ?? 1,
+    ...(autoTests.perTeam === undefined ? {} : { perTeam: autoTests.perTeam }),
+  })
+  const polling = Layer.effectDiscard(Effect.gen(function*() {
+    yield* Effect.forkScoped((yield* BrowserWorker).run)
+    // Retention, hourly: old checks, artefacts and finished jobs.
+    const retention = yield* RetentionService
+    yield* Effect.forkScoped(Effect.forever(Effect.sleep("1 hour").pipe(
+      Effect.andThen(retention.purge),
+      Effect.tap((counts) => Effect.logInfo(`retention purged checks=${counts.checks} artifacts=${counts.artifacts} jobs=${counts.jobs}`)),
+      Effect.catch((error) => Effect.logWarning(`retention failed: ${error.operation}`)),
+    )))
+  }))
+  return polling.pipe(Layer.provideMerge(Layer.mergeAll(worker, RetentionService.layer)), Layer.provideMerge(services))
+}
+
+/** Every service, without a worker. */
+export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) => {
   const infra = InfraLive(databaseUrl)
   const repos = Layer.mergeAll(
     ReposLive,
     DrizzleAutoTestRunRepositoryLayer,
+    DrizzleBrowserJobQueueLayer,
     ...(options.secretsEncryptionKey === undefined
       ? []
       : [DrizzleSecretStore.layer(Redacted.make(options.secretsEncryptionKey)), DrizzleAiSettingsStore.layer(Redacted.make(options.secretsEncryptionKey))]),
-  ).pipe(Layer.provideMerge(infra))
+  ).pipe(Layer.provideMerge(Layer.mergeAll(infra, ...artifactLayer(options.artifacts))))
   const autoTests = options.autoTests === false ? undefined : (options.autoTests ?? {})
   const runner = autoTests === undefined
     ? []
@@ -121,16 +178,38 @@ const ServicesLive = (databaseUrl: string, options: Pick<StartServerOptions, "au
 }
 
 /** Reads the auto test and secrets settings from the environment (dev server and integration tests). */
-export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey"> => {
+/** Artefact storage from the environment: ARTIFACT_STORE=disk (ARTIFACTS_DIR, default .artifacts), s3 (S3_BUCKET, AWS_REGION, S3_PREFIX, S3_ENDPOINT) or none. */
+export const artifactOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): ArtifactOptions | undefined => {
+  const kind = (env["ARTIFACT_STORE"] ?? "disk").trim().toLowerCase()
+  if (kind === "none") return undefined
+  if (kind === "s3") {
+    const bucket = env["S3_BUCKET"]
+    if (bucket === undefined || bucket === "") throw new Error("ARTIFACT_STORE=s3 needs S3_BUCKET")
+    return {
+      kind: "s3",
+      bucket,
+      region: env["AWS_REGION"] ?? "eu-west-2",
+      ...(env["S3_PREFIX"] === undefined ? {} : { prefix: env["S3_PREFIX"] }),
+      ...(env["S3_ENDPOINT"] === undefined ? {} : { endpoint: env["S3_ENDPOINT"] }),
+    }
+  }
+  return { kind: "disk", directory: env["ARTIFACTS_DIR"] ?? ".artifacts" }
+}
+
+export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts"> => {
   const enabled = !["0", "false", "no"].includes((env["AUTO_TESTS_ENABLED"] ?? "1").trim().toLowerCase())
   const browsers = (env["AUTO_TEST_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
   const max = Number(env["AUTO_TEST_MAX_CONCURRENT_RUNS"] ?? "1")
   const key = env["SECRETS_ENCRYPTION_KEY"]
+  const artifacts = artifactOptionsFromEnv(env)
   return {
+    ...(artifacts === undefined ? {} : { artifacts }),
     autoTests: enabled
       ? {
         browsers: browsers.length > 0 ? browsers : ["chromium"],
         maxConcurrentRuns: Number.isInteger(max) && max > 0 ? max : 1,
+        worker: (env["AUTO_TEST_WORKER"] ?? "embedded").trim().toLowerCase() === "external" ? "external" : "embedded",
+        ...(Number.isInteger(Number(env["AUTO_TEST_PER_TEAM"])) && Number(env["AUTO_TEST_PER_TEAM"]) > 0 ? { perTeam: Number(env["AUTO_TEST_PER_TEAM"]) } : {}),
         allowPrivateNetwork: ["1", "true", "yes"].includes((env["AUTO_TESTS_ALLOW_PRIVATE_NETWORK"] ?? "0").trim().toLowerCase()),
       }
       : false,
@@ -242,6 +321,8 @@ export interface StartServerOptions {
   readonly autoTests?: AutoTestServerOptions | false
   /** Base64 32-byte key for team secrets. Without it, the secrets API is off and {{secret.*}} values are missing. */
   readonly secretsEncryptionKey?: string
+  /** Where run screenshots and videos are kept. Without it, screenshots stay in Postgres and videos are dropped. */
+  readonly artifacts?: ArtifactOptions
   /** AI provider adapters to offer. Default: Anthropic. Tests pass scripted ones. */
   readonly aiProviders?: Partial<Record<ProviderId, ProviderAdapter>>
 }
@@ -419,9 +500,21 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           result: {
             ...result,
             screenshots: result.screenshots.map((shot, index) => ({ ...shot, url: `/api/checks/${checkId}/screenshots/${index}` })),
+            ...(result.hasVideo === true ? { videoUrl: `/api/checks/${checkId}/video` } : {}),
           },
         },
       }
+    }
+
+    const checkVideo = /^\/api\/checks\/([^/]+)\/video$/.exec(url.pathname)
+    if (checkVideo !== null && method === "GET") {
+      const checkId = checkVideo[1] as string
+      const stored = yield* autoTestRuns.findByCheckId(checkId)
+      if (Option.isNone(stored)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+      yield* monitors.getById(stored.value.monitorId, me.userId)
+      const video = yield* autoTestRuns.video(checkId)
+      if (Option.isNone(video)) return { status: 404, payload: { tag: "NotFound", message: "Not found" } }
+      return { status: "binary", contentType: "video/webm", bytes: video.value }
     }
 
     const checkScreenshot = /^\/api\/checks\/([^/]+)\/screenshots\/(\d+)$/.exec(url.pathname)

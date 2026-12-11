@@ -1,4 +1,4 @@
-import { index, pgTable, primaryKey, text, boolean, integer, timestamp } from "drizzle-orm/pg-core"
+import { index, pgTable, primaryKey, text, boolean, integer, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 /**
@@ -187,7 +187,7 @@ export const autoTestRuns = pgTable(
   (t) => [index("idx_auto_test_runs_monitor_id").on(t.monitorId)],
 )
 
-/** Screenshot images for an auto test check, by position. Base64 PNG for now; moves to object storage with the production runner (J5). */
+/** Screenshot images for an auto test check, by position: in the artefact store (J5), or inline for older runs. */
 export const autoTestScreenshots = pgTable(
   "auto_test_screenshots",
   {
@@ -197,7 +197,10 @@ export const autoTestScreenshots = pgTable(
     position: integer("position").notNull(),
     name: text("name").notNull(),
     line: integer("line").notNull(),
-    pngBase64: text("png_base64").notNull(),
+    /** Base64 PNG, for runs saved before artefact storage (and without a store). */
+    pngBase64: text("png_base64"),
+    /** Where the image is in the artefact store. */
+    artifactKey: text("artifact_key"),
   },
   (t) => [primaryKey({ columns: [t.checkId, t.position] })],
 )
@@ -267,4 +270,36 @@ export const autoTestTriages = pgTable(
     resultJson: text("result_json").notNull(),
   },
   (t) => [index("idx_auto_test_triages_monitor").on(t.monitorId, t.createdAt)],
+)
+
+/** Work for the browser workers (J5): claimed with FOR UPDATE SKIP LOCKED, held by a renewable lease. */
+export const browserJobs = pgTable(
+  "browser_jobs",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    monitorId: text("monitor_id")
+      .notNull()
+      .references(() => monitors.id, { onDelete: "cascade" }),
+    priority: integer("priority").notNull(),
+    /** queued | running | done | failed */
+    status: text("status").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    startedAt: text("started_at"),
+    finishedAt: text("finished_at"),
+    workerId: text("worker_id"),
+    leaseUntil: text("lease_until"),
+    checkId: text("check_id"),
+    error: text("error"),
+  },
+  (t) => [
+    // A monitor never has two jobs waiting or running.
+    uniqueIndex("uq_browser_jobs_active_monitor").on(t.monitorId).where(sql`${t.status} IN ('queued', 'running')`),
+    index("idx_browser_jobs_queued").on(t.priority, t.createdAt).where(sql`${t.status} = 'queued'`),
+    index("idx_browser_jobs_running").on(t.teamId).where(sql`${t.status} = 'running'`),
+  ],
 )

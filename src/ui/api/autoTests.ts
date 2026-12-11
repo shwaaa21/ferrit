@@ -71,6 +71,8 @@ export const AutoTestRunSchema = Schema.Struct({
       })),
     })),
     screenshots: Schema.Array(Schema.Struct({ name: Schema.String, line: Schema.Number, url: Schema.String })),
+    /** A video of the run, kept for failed runs. */
+    videoUrl: Schema.optionalKey(Schema.String),
     consoleErrors: Schema.Array(Schema.String),
     failedRequests: Schema.Array(Schema.Struct({ method: Schema.String, url: Schema.String, outcome: Schema.String })),
   }),

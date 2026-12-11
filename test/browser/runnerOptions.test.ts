@@ -112,3 +112,17 @@ Expect to see "Wrong password"`, { browser: name }))
     })
   }
 })
+
+describe("failure videos", { timeout: 60_000 }, () => {
+  it("keeps a video of a failed run, and none of a passing one", async () => {
+    await withRunner({}, async (runtime) => {
+      const failed = passed(await runWith(runtime, `Go to SITE\nClick "There is no such button"`, { recordVideo: true, actionTimeoutMs: 1_000 }))
+      const ok = passed(await runWith(runtime, `Go to SITE\nExpect to see "Search"`, { recordVideo: true }))
+      expect(failed.status).toBe("failed")
+      // WebM files start with the EBML header 1A 45 DF A3.
+      expect([...(failed.video ?? new Uint8Array()).slice(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3])
+      expect(ok.status).toBe("passed")
+      expect(ok.video).toBeUndefined()
+    })
+  })
+})

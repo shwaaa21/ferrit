@@ -22,5 +22,26 @@ services:
       timeout: 3s
       retries: 30
 
+  # A browser worker in a container (J5), for trying the production setup:
+  #   docker compose --profile worker up --build worker
+  # Run the API with AUTO_TEST_WORKER=external so this worker takes the runs.
+  worker:
+    profiles: ["worker"]
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://ferrit:ferrit@db:5432/ferrit?sslmode=disable
+      AUTO_TEST_WORKER: external
+      ARTIFACTS_DIR: /artifacts
+    volumes:
+      # Shared with the API, which serves the screenshots and videos.
+      - ./.artifacts:/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+    stop_grace_period: 5m
+
 volumes:
   ferrit-db:

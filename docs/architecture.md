@@ -496,6 +496,8 @@ Every data view must handle:
 | Static site | `alchemy/aws.S3` + `alchemy/aws.CloudFront` (alt: `alchemy/cloudflare.StaticSite`) | Vite build hosting | infra/static |
 | API compute | `alchemy/aws.Lambda` (Node 22) or `alchemy/aws.ECS` Fargate (alt: `alchemy/cloudflare.Worker`) | Effect HttpApi server | infra/api |
 | Cron | `alchemy/aws.EventBridgeScheduler` (`rate(1 minute)` → Lambda) (alt: `alchemy/cloudflare.Worker` crons) | Scheduler tick | infra/cron |
+| Browser workers | `alchemy/aws.ECS` Fargate service from `docker/worker.Dockerfile`, `AUTO_TEST_WORKER=external` on the API; scale on queue depth (`browser_jobs` queued) | Run queued auto tests (J5) | infra/workers |
+| Artefacts | `alchemy/aws.S3` bucket, private, with a lifecycle rule expiring `runs/` after 30 days; workers write, API reads (task roles) | Screenshots and failure videos (J5) | infra/artifacts |
 | Database | `alchemy/aws.RDS` Postgres 16 (alt: Neon + Hyperdrive; fallback D1) | Relational store | infra/db |
 | Secrets | `alchemy/aws.SecretsManager` (alt: `alchemy/cloudflare.Secret`) | `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SES_SMTP_KEY`/`RESEND_API_KEY`, `HEADERS_ENCRYPTION_KEY` | infra/secrets |
 | Email | AWS SES (preferred on AWS) — secret + adapter; Resend alt behind same port |  |  |
@@ -523,6 +525,8 @@ migrations job depends on db, runs before api rollout
 | EventBridge cron | `node src/cron/ticker.ts` loop or `vitest` clock tick |
 | SES / Resend | `EmailService.layerConsole` (logs) or `layerInMemory` |
 | S3+CloudFront | `vite dev` |
+| ECS browser workers | the API's embedded worker (`AUTO_TEST_WORKER=embedded`), or `pnpm worker` / `docker compose --profile worker up worker` |
+| S3 artefact bucket | `.artifacts/` on disk (`ARTIFACT_STORE=disk`) |
 | Secrets Manager | `.env` + `ConfigProvider.fromEnv` (never committed) |
 | Cloudflare alternatives | direct `DATABASE_URL`; Hyperdrive not used on AWS |
 

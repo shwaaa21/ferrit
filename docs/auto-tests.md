@@ -1,6 +1,6 @@
 # Auto tests — design
 
-> Status: **In build**, 2026-12-11. J1 (script language), J2 (Playwright runner), J3 (auto tests: storage, scheduling, results, secrets, API), J4 (the UI), J6 (Describe it), J7 (Record it), J8 (Fix it) and J9 (triage before alerts) are built, on Anthropic as the first provider. Next: J5, the production runner, and running the evaluation set (§6.6) to rate models.
+> Status: **In build**, 2026-12-11. J1 (script language), J2 (Playwright runner), J3 (auto tests: storage, scheduling, results, secrets, API), J4 (the UI), J5 (production runner: job queue, browser workers, artefact storage, failure videos, retention), J6 (Describe it), J7 (Record it), J8 (Fix it) and J9 (triage before alerts) are built, on Anthropic as the first provider. Next: moving AI jobs and recordings onto the workers, and running the evaluation set (§6.6) to rate models.
 > Decision record: ADR-018 in `docs/decisions.md`. Milestones: `docs/roadmap.md` → Auto tests.
 
 ## 1. What it is
@@ -411,8 +411,9 @@ recorder.
 - `src/adapters/ai/AnthropicLanguageModel.ts`: the first adapter, on the
   official SDK. `src/domain/autotest/expectations.ts`: the rule that a fix
   never drops or weakens an expectation.
-- Jobs and recordings live in the API server's memory until the production
-  runner (J5) moves them beside the browsers.
+- Auto test runs go through the browser job queue to the workers (J5). AI
+  jobs and recordings still live in the API server's memory and use its own
+  browser; moving them onto the workers is the next step.
 
 ### 6.6 Evaluation
 
