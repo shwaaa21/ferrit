@@ -1,3 +1,4 @@
+import { emailLayer, emailOptionsFromEnv, type EmailOptions } from "../email/emailOptions.ts"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { hostname } from "node:os"
 import { BrowserWorker } from "../../application/jobs/BrowserWorker.ts"
@@ -39,7 +40,6 @@ import { DrizzleAiSettingsStore } from "../persistence/drizzle/DrizzleAiSettings
 import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
 import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
 import { AlertService } from "../../application/AlertService.ts"
-import { EmailService } from "../../application/EmailService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
 import { ScriptHistoryService } from "../../application/autotest/ScriptHistoryService.ts"
 import { RecorderService } from "../../application/autotest/RecorderService.ts"
@@ -107,7 +107,7 @@ const workerName = (): string => `${hostname()}-${process.pid}-${Math.random().t
  * Every service the API and the workers use. With a browser runner and an
  * embedded worker, the worker's poll loop starts with the layer.
  */
-type ServiceOptions = Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders" | "artifacts">
+type ServiceOptions = Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "aiProviders" | "artifacts" | "email">
 
 /** Where screenshots and videos go: S3, a directory, or (none) inline in Postgres. */
 export type ArtifactOptions = { readonly kind: "disk"; readonly directory: string } | ({ readonly kind: "s3" } & S3ArtifactStoreConfig)
@@ -163,8 +163,8 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
     })]
   // AI providers this server can talk to (ADR-020). Add an adapter here to offer another.
   const providers = ModelProviders.layer(options.aiProviders ?? { anthropic: anthropicAdapter() })
-  // Alert emails go to the log until a provider (SES) is wired in (M6).
-  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, EmailService.layerConsole, ...runner)
+  // Alert emails: Resend when configured, otherwise the log (development).
+  const deps = Layer.mergeAll(repos, Clock.layerLive, IdGenerator.layerUuid, HttpChecker.layerLive, providers, emailLayer(options.email), ...runner)
   const allowPrivateNetwork = autoTests?.allowPrivateNetwork === true
   // Each layer below sees the ones before it: policy → monitors and AI →
   // triage → alerts (which ask triage) → the checker (which alerts).
@@ -211,7 +211,7 @@ export const artifactOptionsFromEnv = (env: Readonly<Record<string, string | und
   return { kind: "disk", directory: env["ARTIFACTS_DIR"] ?? ".artifacts" }
 }
 
-export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts"> => {
+export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | undefined>>): Pick<StartServerOptions, "autoTests" | "secretsEncryptionKey" | "artifacts" | "email"> => {
   const enabled = !["0", "false", "no"].includes((env["AUTO_TESTS_ENABLED"] ?? "1").trim().toLowerCase())
   const browsers = (env["AUTO_TEST_BROWSERS"] ?? "chromium").split(",").map((b) => b.trim()).filter((b): b is BrowserName => (BROWSERS as ReadonlyArray<string>).includes(b))
   const max = Number(env["AUTO_TEST_MAX_CONCURRENT_RUNS"] ?? "1")
@@ -232,6 +232,7 @@ export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | und
       }
       : false,
     ...(key !== undefined && key !== "" ? { secretsEncryptionKey: key } : {}),
+    email: emailOptionsFromEnv(env),
   }
 }
 
@@ -341,6 +342,8 @@ export interface StartServerOptions {
   readonly secretsEncryptionKey?: string
   /** Where run screenshots and videos are kept. Without it, screenshots stay in Postgres and videos are dropped. */
   readonly artifacts?: ArtifactOptions
+  /** How email is sent (alerts). Default: written to the log. */
+  readonly email?: EmailOptions
   /** AI provider adapters to offer. Default: Anthropic. Tests pass scripted ones. */
   readonly aiProviders?: Partial<Record<ProviderId, ProviderAdapter>>
 }
@@ -781,5 +784,7 @@ export const startTestServer = async (overrides: Partial<StartServerOptions> = {
     databaseUrl: requireEnv("DATABASE_URL"),
     secret: requireEnv("BETTER_AUTH_SECRET"),
     ...autoTestOptionsFromEnv(process.env),
+    // Tests never send real email, even with RESEND_API_KEY in .env.
+    email: { kind: "console" },
     ...overrides,
   })
