@@ -1,6 +1,6 @@
-import { Context, type Effect, type Redacted } from "effect"
-import type { AutoTestResult } from "../../domain/autotest/AutoTestResult.ts"
-import type { AutoTestScript } from "../../domain/autotest/AutoTestScript.ts"
+import { Context, type Effect, type Option, type Redacted, type Scope } from "effect"
+import type { ActionResult, AutoTestResult } from "../../domain/autotest/AutoTestResult.ts"
+import type { Action, AutoTestScript } from "../../domain/autotest/AutoTestScript.ts"
 import type { RunnerError } from "../../domain/errors.ts"
 import { BROWSERS, DEVICES, type BrowserName, type Device } from "../../domain/autotest/AutoTestSettings.ts"
 
@@ -70,6 +70,64 @@ export const resolveRunOptions = (options: RunOptions = {}): ResolvedRunOptions 
   blockPrivateNetwork: options.blockPrivateNetwork ?? true,
 })
 
+/** What the page looks like now (docs/auto-tests.md §6.2 `look`). Secrets are masked. */
+export interface PageLook {
+  readonly url: string
+  readonly title: string
+  /** The page's accessibility tree as compact YAML (roles, names, states), clipped for size. */
+  readonly snapshot: string
+}
+
+export interface SessionOptions extends RunOptions {
+  /** `Go to` may only visit these hosts and their subdomains: the auto test's own site. */
+  readonly allowedHosts: ReadonlyArray<string>
+  /** Whole session. Default 10 minutes, at most 15. */
+  readonly sessionTimeoutMs?: number
+}
+
+export const DEFAULT_SESSION_TIMEOUT_MS = 600_000
+
+/**
+ * A live browser driven one action at a time: how the authoring agent works
+ * through a site (docs/auto-tests.md §6.2). Closed when its scope closes.
+ */
+export interface BrowserSession {
+  /** Runs one action. A failure is a failed ActionResult with the runner's explanation, not an error. */
+  readonly perform: (action: Action) => Effect.Effect<ActionResult, RunnerError>
+  readonly look: () => Effect.Effect<PageLook, RunnerError>
+  /** The viewport, with secret fields masked. None once the session has ended. */
+  readonly screenshot: () => Effect.Effect<Option.Option<Uint8Array>, RunnerError>
+}
+
+/** What the person did in the recorder (docs/auto-tests.md §6.3). Click coordinates are CSS pixels in the viewport. */
+export type RecorderInput =
+  | { readonly _tag: "Click"; readonly x: number; readonly y: number }
+  | { readonly _tag: "Type"; readonly text: string }
+  | { readonly _tag: "Press"; readonly key: string }
+  | { readonly _tag: "Select"; readonly option: string }
+  | { readonly _tag: "GoTo"; readonly url: string }
+
+/** What one input became. `ignored`: nothing to record (a click into a field, onto a dropdown, onto nothing). */
+export interface RecordedStep {
+  readonly status: "passed" | "failed" | "ignored"
+  /** The script line, written by accessible name. */
+  readonly line?: string
+  readonly notes: ReadonlyArray<string>
+  readonly error?: string
+  /** A password was typed: the line uses {{secret.NAME}}, and the value should be saved as that secret. */
+  readonly secret?: { readonly name: string }
+  /** A dropdown was clicked: its options, to choose one with a Select input. */
+  readonly selectOptions?: ReadonlyArray<string>
+}
+
+/** A live browser that records what a person does as script lines. Closed when its scope closes. */
+export interface RecorderSession {
+  readonly record: (input: RecorderInput) => Effect.Effect<RecordedStep, RunnerError>
+  /** The viewport as a JPEG, for streaming. None once closed. */
+  readonly frame: () => Effect.Effect<Option.Option<Uint8Array>, RunnerError>
+  readonly viewport: () => Effect.Effect<{ readonly width: number; readonly height: number }, RunnerError>
+}
+
 export class BrowserRunner extends Context.Service<BrowserRunner, {
   /** Engines this runner can use; the auto test settings page offers these. */
   readonly browsers: ReadonlyArray<BrowserName>
@@ -77,4 +135,8 @@ export class BrowserRunner extends Context.Service<BrowserRunner, {
   readonly maxConcurrentRuns: number
   /** Runs an auto test. Waits for a free slot when `maxConcurrentRuns` are already running. */
   readonly run: (script: AutoTestScript, options?: RunOptions) => Effect.Effect<AutoTestResult, RunnerError>
+  /** Opens a fresh browser for step-by-step use. Takes one of the runner's slots until its scope closes. */
+  readonly openSession: (options: SessionOptions) => Effect.Effect<BrowserSession, RunnerError, Scope.Scope>
+  /** Opens a fresh browser for recording. Takes one of the runner's slots until its scope closes. */
+  readonly openRecorder: (options: SessionOptions) => Effect.Effect<RecorderSession, RunnerError, Scope.Scope>
 }>()("ferrit/BrowserRunner") {}

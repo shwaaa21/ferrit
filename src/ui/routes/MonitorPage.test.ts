@@ -5,7 +5,7 @@ import { Story } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { CheckHistory, AutoTestOptionsQuery, AutoTestRunQuery, MonitorDetailQuery } from "../api/autoTestQueries.ts"
 import type { CheckRow, AutoTestRun, MonitorDetail } from "../api/autoTests.ts"
-import { DeleteMonitor, MonitorPageMessage, MonitorPageNoDeps, RunCheck, SaveMonitor, tabsFor } from "./MonitorPage.ts"
+import { DeleteMonitor, MonitorPageMessage, MonitorPageNoDeps, PollFix, RunCheck, SaveMonitor, StartFix, StopFix, tabsFor } from "./MonitorPage.ts"
 import { AppRoute, type MonitorTab } from "../routes.ts"
 
 const autoTest: MonitorDetail = {
@@ -69,6 +69,9 @@ const renderPage = async (monitor: MonitorDetail, tab: MonitorTab, checkId?: str
     RunCheck.layer,
     SaveMonitor.layer,
     DeleteMonitor.layer,
+    StartFix.layer,
+    PollFix.layer,
+    StopFix.layer,
   ])
   const props = { id: monitor.id, teamId: "t1", tab, ...(checkId === undefined ? {} : { checkId }) }
   return (await Effect.runPromise(HtmlServer.renderToHtml(Page, props).pipe(
@@ -154,13 +157,17 @@ describe("MonitorPage (logic)", () => {
       assert.strictEqual(s.model.error, "Fix the script problems listed under the editor first.")
     }))
 
-  story("saves an auto test's settings from the saved values plus edits", () =>
+  story("saves an auto test's settings from the saved values plus edits, keeping the ones not on the form", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "settings" })
-      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", options)
+      const saved = { ...autoTest, autoTestSettings: { browser: "webkit" as const, device: "mobile" as const, blockRequests: ["analytics"], autoApplyFixes: true } }
+      s.loaded("monitor", saved).loaded("history", history).loaded("options", options)
       s.send(MonitorPageMessage.SelectedDraftDevice({ value: "desktop" }))
       s.send(MonitorPageMessage.ClickedSaveSettings()).expectExact(SaveMonitor)
-      assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", name: "Checkout", intervalMinutes: 15, browser: "webkit", device: "desktop" })
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        id: "m1", teamId: "t1", name: "Checkout", intervalMinutes: 15,
+        autoTestSettings: { browser: "webkit", device: "desktop", blockRequests: ["analytics"], autoApplyFixes: true },
+      })
       s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())
       assert.strictEqual(s.model.saved, "Saved.")
     }))
@@ -197,5 +204,36 @@ describe("MonitorPage (logic)", () => {
       assert.isTrue(s.model.confirmingDelete)
       s.send(MonitorPageMessage.ClickedCancelDelete())
       assert.isFalse(s.model.confirmingDelete)
+    }))
+})
+
+describe("MonitorPage: Suggest a fix", () => {
+  it("offers a fix suggestion under a failed run", async () => {
+    const html = await renderPage(autoTest, "runs", "c2")
+    expect(html).toContain("Suggest a fix")
+  })
+
+  story("asks the AI about the run shown, follows it, and applies the fix it found", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(MonitorPageNoDeps, { id: "m1", teamId: "t1", tab: "runs", checkId: "c2" })
+      s.loaded("monitor", autoTest).loaded("history", history).loaded("options", { ...options, ai: true }).loaded("run", run)
+      s.send(MonitorPageMessage.ClickedSuggestFix({ checkId: "c2" })).expectExact(StartFix)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { monitorId: "m1", checkId: "c2" })
+      const view = { id: "job-9", kind: "repair", status: "running" as const, startedAt: "x", events: [], draft: "", monitorId: "m1", baseScript: autoTest.script ?? "" }
+      s.resolve(StartFix, MonitorPageMessage.SucceededStartJob({ job: view }))
+      const fixed = 'Go to https://shop.example.com\nClick "Pay now"'
+      s.resolve(PollFix, MonitorPageMessage.PolledJob({
+        job: {
+          ...view,
+          status: "finished",
+          repair: { verdict: "fix", script: fixed, explanation: "The button Pay is now Pay now.", model: "claude-opus-5-5", usage: { turns: 2, inputTokens: 10, outputTokens: 2, cachedInputTokens: 0 } },
+        },
+      }))
+      assert.strictEqual(s.model.fixJob?.repair?.verdict, "fix")
+      s.send(MonitorPageMessage.ClickedApplyFix()).expectExact(SaveMonitor)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { id: "m1", teamId: "t1", script: fixed })
+      s.resolve(SaveMonitor, MonitorPageMessage.SucceededSaveMonitor())
+      assert.strictEqual(s.model.fixApplied, true)
+      assert.strictEqual(s.model.saved, "Fix applied.")
     }))
 })

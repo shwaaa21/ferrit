@@ -116,6 +116,20 @@ const ROUTES: Record<string, (url: URL) => { status?: number; html: string }> = 
     html: page("Confirm", `<button id="del">Delete</button><p id="done" class="hidden">Deleted</p>
       <script>document.getElementById("del").addEventListener("click", () => { if (confirm("Are you sure?")) document.getElementById("done").classList.remove("hidden") })</script>`),
   }),
+  // Fixed positions, so the recorder test can click by coordinates.
+  "/recorder": () => ({
+    html: page("Recorder", `
+      <style>body{margin:0} .at{position:absolute;left:100px;width:200px;height:40px;margin:0;box-sizing:border-box}</style>
+      <button class="at" style="top:100px" onclick="document.getElementById('msg').textContent='Added to basket'">Add to basket</button>
+      <a class="at" style="top:200px" href="#one">Read more</a>
+      <a class="at" style="top:250px" href="#two">Read more</a>
+      <label class="at" style="top:320px;left:320px" for="email">Email</label><input class="at" style="top:320px" id="email" type="email">
+      <label class="at" style="top:380px;left:320px" for="pw">Password</label><input class="at" style="top:380px" id="pw" type="password">
+      <label class="at" style="top:440px"><input type="checkbox" id="remember"> Remember me</label>
+      <label class="at" style="top:500px;left:320px" for="size">Size</label><select class="at" style="top:500px" id="size"><option>UK 8</option><option>UK 9</option></select>
+      <div id="close-x" role="button" class="at" style="top:100px;left:400px;width:30px;height:30px;background:#ccc" onclick="this.dataset.closed='yes'"></div>
+      <p id="msg" class="at" style="top:560px"></p>`),
+  }),
   "/headers": () => ({ html: page("Headers", "<p id='h'></p>") }),
   "/redirect": () => ({ status: 302, html: "" }),
 }

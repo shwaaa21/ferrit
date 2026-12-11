@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from "playwright"
 import { Redacted } from "effect"
-import type { ResolvedRunOptions } from "../../application/autotest/BrowserRunner.ts"
+import type { PageLook, ResolvedRunOptions } from "../../application/autotest/BrowserRunner.ts"
 import type { Action, AutoTestScript, Target } from "../../domain/autotest/AutoTestScript.ts"
 import { describeAction, describeTarget } from "../../domain/autotest/parseAutoTestScript.ts"
 import type { ActionResult, FailedRequest, AutoTestResult, Screenshot, StepResult } from "../../domain/autotest/AutoTestResult.ts"
@@ -19,7 +19,36 @@ export interface EngineDeps {
   readonly now: () => Date
   readonly random: () => number
   readonly signal?: AbortSignal
+  /**
+   * When set, `Go to` may only visit these hosts (and their subdomains). The
+   * authoring agent gets the auto test's own site, so it can't wander off.
+   */
+  readonly allowedHosts?: ReadonlyArray<string>
 }
+
+/** Longest snapshot handed out; big pages are cut with a note, so one page can't flood a model's context. */
+export const MAX_SNAPSHOT_CHARS = 12_000
+
+/** Everything a run collects besides the per-action results. */
+export type RunEvidence = Omit<AutoTestResult, "status" | "steps" | "failedLine">
+
+/** A browser context that runs one action at a time. `runAutoTest` drives it through a whole script. */
+export interface Engine {
+  readonly runAction: (action: Action) => Promise<ActionResult>
+  readonly look: () => Promise<PageLook>
+  /** A screenshot of the viewport, with secret fields masked. */
+  readonly screenshot: () => Promise<Uint8Array | undefined>
+  /** Whether the run was stopped by its time limit or cancelled. */
+  readonly stopped: () => "timeout" | "aborted" | undefined
+  /** Collects the evidence and closes the context. Call once. */
+  readonly finish: () => Promise<RunEvidence>
+  /** The page actions run on now (it follows new tabs). For the recorder. */
+  readonly page: () => Page
+  readonly actionTimeoutMs: number
+}
+
+const hostAllowed = (host: string, allowed: ReadonlyArray<string>): boolean =>
+  allowed.some((a) => host === a || host.endsWith(`.${a}`))
 
 /** A failure already explained in the script's words. */
 class ActionFailure extends Error {}
@@ -87,7 +116,7 @@ const targetLabel = (target: Target): string => {
 
 // --- the engine -------------------------------------------------------------------
 
-export const runAutoTest = async (browser: Browser, script: AutoTestScript, options: ResolvedRunOptions, deps: EngineDeps): Promise<AutoTestResult> => {
+export const openEngine = async (browser: Browser, options: ResolvedRunOptions, deps: EngineDeps): Promise<Engine> => {
   const startedAt = deps.now()
   const startedMs = Date.now()
   const secrets = new Map([...options.secrets].map(([name, value]) => [name, Redacted.value(value)] as const))
@@ -282,6 +311,10 @@ export const runAutoTest = async (browser: Browser, script: AutoTestScript, opti
     if (!url.startsWith("/") && baseUrl === undefined) baseUrl = href
     if (isPrivateUrl(href)) {
       throw new ActionFailure(`${mask(href)} is a private network address, which auto tests aren't allowed to visit.`)
+    }
+    const host = hostOf(href)
+    if (deps.allowedHosts !== undefined && (host === undefined || !hostAllowed(host, deps.allowedHosts))) {
+      throw new ActionFailure(`${mask(href)} is outside this auto test's site (${deps.allowedHosts.join(", ")}).`)
     }
     let response
     try {
@@ -481,67 +514,108 @@ export const runAutoTest = async (browser: Browser, script: AutoTestScript, opti
     }
   }
 
-  // --- the run ----------------------------------------------------------------------
+  // --- the engine's interface -------------------------------------------------------
 
+  const runAction = async (action: Action): Promise<ActionResult> => {
+    const description = mask(describeAction(action))
+    const started = Date.now()
+    documentError = undefined
+    try {
+      const notes = await perform(action)
+      return { line: action.line, description, status: "passed", durationMs: Date.now() - started, notes: [...notes, ...pendingNotes.splice(0)] }
+    } catch (error) {
+      const message = stopped === "timeout"
+        ? `the auto test took longer than its ${Math.round(options.runTimeoutMs / 1000)}s limit, so it was stopped here.`
+        : stopped === "aborted"
+        ? "the run was cancelled."
+        : error instanceof ActionFailure
+        ? error.message
+        : `something went wrong in the browser: ${firstLine(error instanceof Error ? error.message : String(error))}`
+      if (stopped === undefined) {
+        const png = await page.screenshot({ mask: maskLocators, timeout: 5_000 }).catch(() => undefined)
+        if (png !== undefined) screenshots.push({ name: "failure", line: action.line, png })
+      }
+      return { line: action.line, description, status: "failed", durationMs: Date.now() - started, notes: pendingNotes.splice(0), error: mask(message) }
+    }
+  }
+
+  const look = async (): Promise<PageLook> => {
+    await followNewTab([]).catch(() => undefined)
+    const title = await page.title().then(mask).catch(() => "")
+    const raw = await page.locator("body").ariaSnapshot({ timeout: Math.min(5_000, timeouts.action) }).catch(() => "")
+    const masked = mask(raw.trim())
+    const snapshot = masked === ""
+      ? "(nothing readable on the page yet)"
+      : masked.length > MAX_SNAPSHOT_CHARS
+      ? `${masked.slice(0, MAX_SNAPSHOT_CHARS)}\n… (cut: the page is longer than ${MAX_SNAPSHOT_CHARS} characters)`
+      : masked
+    return { url: mask(page.url()), title, snapshot }
+  }
+
+  let finished = false
+  const finish = async (): Promise<RunEvidence> => {
+    finished = true
+    clearTimeout(timer)
+    deps.signal?.removeEventListener("abort", onAbort)
+    for (const url of privateBlocked) {
+      if (failedRequests.length < MAX_EVIDENCE_ITEMS) failedRequests.push({ method: "GET", url: clip(mask(url), 300), outcome: "blocked: private network address" })
+    }
+    const finalUrl = stopped === undefined ? mask(page.url()) : undefined
+    const finalTitle = stopped === undefined ? await page.title().then(mask).catch(() => undefined) : undefined
+    await context.close().catch(() => undefined)
+    return {
+      browser: `${options.browser} ${browser.version()}`,
+      startedAt: startedAt.toISOString(),
+      durationMs: Date.now() - startedMs,
+      ...(finalUrl === undefined || finalUrl === "about:blank" ? {} : { finalUrl }),
+      ...(finalTitle === undefined || finalTitle === "" ? {} : { finalTitle }),
+      screenshots,
+      consoleErrors,
+      failedRequests,
+    }
+  }
+
+  return {
+    runAction,
+    look,
+    screenshot: () => finished ? Promise.resolve(undefined) : page.screenshot({ mask: maskLocators, timeout: 5_000 }).catch(() => undefined),
+    stopped: () => stopped,
+    finish,
+    page: () => page,
+    actionTimeoutMs: options.actionTimeoutMs,
+  }
+}
+
+// --- a whole script ---------------------------------------------------------------
+
+export const runAutoTest = async (browser: Browser, script: AutoTestScript, options: ResolvedRunOptions, deps: EngineDeps): Promise<AutoTestResult> => {
+  const engine = await openEngine(browser, options, deps)
   const steps: Array<StepResult> = []
   let failedLine: number | undefined
+  let evidence: RunEvidence
   try {
     for (const step of script.steps) {
       const results: Array<ActionResult> = []
       for (const action of step.actions) {
-        const description = mask(describeAction(action))
         if (failedLine !== undefined) {
-          results.push({ line: action.line, description, status: "skipped", durationMs: 0, notes: [] })
+          results.push({ line: action.line, description: describeAction(action), status: "skipped", durationMs: 0, notes: [] })
           continue
         }
-        const started = Date.now()
-        documentError = undefined
-        try {
-          const notes = await perform(action)
-          results.push({ line: action.line, description, status: "passed", durationMs: Date.now() - started, notes: [...notes, ...pendingNotes.splice(0)] })
-        } catch (error) {
-          failedLine = action.line
-          const message = stopped === "timeout"
-            ? `the auto test took longer than its ${Math.round(options.runTimeoutMs / 1000)}s limit, so it was stopped here.`
-            : stopped === "aborted"
-            ? "the run was cancelled."
-            : error instanceof ActionFailure
-            ? error.message
-            : `something went wrong in the browser: ${firstLine(error instanceof Error ? error.message : String(error))}`
-          results.push({ line: action.line, description, status: "failed", durationMs: Date.now() - started, notes: pendingNotes.splice(0), error: mask(message) })
-          if (stopped === undefined) {
-            const png = await page.screenshot({ mask: maskLocators, timeout: 5_000 }).catch(() => undefined)
-            if (png !== undefined) screenshots.push({ name: "failure", line: action.line, png })
-          }
-        }
+        const result = await engine.runAction(action)
+        if (result.status === "failed") failedLine = action.line
+        results.push(result)
       }
       const status = results.some((r) => r.status === "failed") ? "failed" : results.every((r) => r.status === "skipped") ? "skipped" : "passed"
       steps.push({ ...(step.title === undefined ? {} : { title: step.title }), line: step.line, status, actions: results })
     }
   } finally {
-    clearTimeout(timer)
-    deps.signal?.removeEventListener("abort", onAbort)
+    evidence = await engine.finish()
   }
-
-  for (const url of privateBlocked) {
-    if (failedRequests.length < MAX_EVIDENCE_ITEMS) failedRequests.push({ method: "GET", url: clip(mask(url), 300), outcome: "blocked: private network address" })
-  }
-  const finalUrl = stopped === undefined ? mask(page.url()) : undefined
-  const finalTitle = stopped === undefined ? await page.title().then(mask).catch(() => undefined) : undefined
-  await context.close().catch(() => undefined)
-
   return {
     status: failedLine === undefined ? "passed" : "failed",
-    browser: `${options.browser} ${browser.version()}`,
-    startedAt: startedAt.toISOString(),
-    durationMs: Date.now() - startedMs,
+    ...evidence,
     steps,
     ...(failedLine === undefined ? {} : { failedLine }),
-    ...(finalUrl === undefined || finalUrl === "about:blank" ? {} : { finalUrl }),
-    ...(finalTitle === undefined || finalTitle === "" ? {} : { finalTitle }),
-    screenshots,
-    consoleErrors,
-    failedRequests,
   }
 }
 

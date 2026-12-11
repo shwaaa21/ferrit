@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 
-export const AlertKind = Schema.Literals(["down", "recovery"])
+/** `update`: a follow-up to a down alert, e.g. the AI triage verdict when it took longer than the alert could wait. */
+export const AlertKind = Schema.Literals(["down", "recovery", "update"])
 export type AlertKind = typeof AlertKind.Type
 
 export const AlertStatus = Schema.Literals(["sent", "failed", "throttled"])

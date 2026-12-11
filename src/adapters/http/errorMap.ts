@@ -46,6 +46,19 @@ export const toHttpError = (error: unknown): HttpError => {
         status: 503,
         body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The test runner is unavailable" },
       }
+    case "AiNotConfigured":
+      return { status: 409, body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "Connect an AI provider in Settings → AI first." } }
+    case "ModelError":
+      // The team's AI provider failed; the message is ours (written by the adapter), never the provider's raw error or the key.
+      return {
+        status: error["kind"] === "RateLimited" ? 429 : 502,
+        body: {
+          tag: error._tag,
+          kind: typeof error["kind"] === "string" ? error["kind"] : "Unavailable",
+          message: typeof error["message"] === "string" ? error["message"] : "The AI provider failed.",
+          retryable: error["retryable"] === true,
+        },
+      }
     case "RepositoryError":
       return { status: 500, body: { tag: "InternalError", message: "Internal error" } }
     default:

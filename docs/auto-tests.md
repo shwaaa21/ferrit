@@ -1,6 +1,6 @@
 # Auto tests — design
 
-> Status: **In build**, 2026-12-10. J1 (script language), J2 (Playwright runner) and J3 (auto tests: storage, scheduling, results, secrets, API) and J4 (the UI: editor, run now, step results, history, secrets) are built. Next: J5, the production runner.
+> Status: **In build**, 2026-12-11. J1 (script language), J2 (Playwright runner), J3 (auto tests: storage, scheduling, results, secrets, API), J4 (the UI), J6 (Describe it), J7 (Record it), J8 (Fix it) and J9 (triage before alerts) are built, on Anthropic as the first provider. Next: J5, the production runner, and running the evaluation set (§6.6) to rate models.
 > Decision record: ADR-018 in `docs/decisions.md`. Milestones: `docs/roadmap.md` → Auto tests.
 
 ## 1. What it is
@@ -374,8 +374,11 @@ recorder.
   by line. Provider-specific features are used inside adapters where available:
   prompt caching of the fixed instructions and tools, strict tool schemas, an
   effort or reasoning setting (`low` / `medium` / `high`, mapped to the nearest
-  equivalent), and refusal fallbacks. Old page snapshots are dropped from the
-  conversation as the agent moves on, since only the current page matters.
+  equivalent), and refusal fallbacks. The conversation is **only ever appended
+  to**: earlier page snapshots stay as they were sent. Current models check
+  that their earlier reasoning comes back unchanged (and drop or reject it
+  otherwise), and an append-only history is also what keeps the prompt cache
+  warm. Snapshots are capped in size instead, and turns are limited.
 - **Keys are secrets.** Stored encrypted at rest (envelope encryption; a KMS key
   in production), decrypted only in the worker making the call, held as
   `Redacted` in memory so they never reach logs, and never sent back to the
@@ -393,12 +396,33 @@ recorder.
   team's chosen provider under the team's own agreement with it; secrets never
   leave Ferrit. The settings page says so.
 
+### 6.5a How it's built: where the code lives
+
+- `src/application/ai/authorAutoTest.ts`: the provider-neutral agent loop
+  (`runScriptAgent`) and "Describe it"; `repairAutoTest.ts`: "Fix it" and the
+  triage brief; `authoringPrompt.ts`: the fixed prompts and tools.
+- `src/application/ai/AiJobService.ts`: authoring, fix and tidy-up jobs (run in
+  the background, polled for progress, stoppable); `AutoTestTriage.ts`:
+  triage once per incident, auto-apply after a second clean replay;
+  `TeamAiService.ts`: Settings → AI.
+- `src/application/autotest/RecorderService.ts` and
+  `src/adapters/browser/recorder.ts`: the recorder;
+  `ScriptHistoryService.ts`: script versions and Undo.
+- `src/adapters/ai/AnthropicLanguageModel.ts`: the first adapter, on the
+  official SDK. `src/domain/autotest/expectations.ts`: the rule that a fix
+  never drops or weakens an expectation.
+- Jobs and recordings live in the API server's memory until the production
+  runner (J5) moves them beside the browsers.
+
 ### 6.6 Evaluation
 
 A set of goals against the local fixture sites (and a few public demo shops),
 each with a known-good outcome, measures: auto tests authored that pass on replay,
 turns and cost per auto test, and how often a fix suggestion matches the real
 change. Every prompt or model change is checked against it before release.
+`pnpm ai:eval` runs the authoring goals against the fixture shop on a real
+model, with the team's key from `ANTHROPIC_API_KEY`; its result is what sets a
+model's rating in `MODEL_RATINGS` (`src/domain/ai/ModelChoice.ts`).
 
 ## 7. Delivery slices
 

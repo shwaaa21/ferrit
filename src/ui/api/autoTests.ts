@@ -13,6 +13,7 @@ export const AutoTestSettingsSchema = Schema.Struct({
   browser: BrowserNameSchema,
   device: DeviceSchema,
   blockRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+  autoApplyFixes: Schema.optionalKey(Schema.Boolean),
 })
 export type AutoTestSettingsView = typeof AutoTestSettingsSchema.Type
 
@@ -82,6 +83,8 @@ export const AutoTestOptionsSchema = Schema.Struct({
   devices: Schema.Array(DeviceSchema),
   maxConcurrentRuns: Schema.Number,
   secrets: Schema.Boolean,
+  /** Whether this server can write auto tests with AI (needs a runner and an encryption key). */
+  ai: Schema.optionalKey(Schema.Boolean),
 })
 export type AutoTestOptions = typeof AutoTestOptionsSchema.Type
 

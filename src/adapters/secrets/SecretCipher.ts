@@ -38,3 +38,6 @@ export const makeSecretCipher = (base64Key: Redacted.Redacted<string>): SecretCi
 
 /** The additional authenticated data for a team's secret. */
 export const secretContext = (teamId: string, name: string): string => `ferrit-secret:${teamId}:${name}`
+
+/** The additional authenticated data for a team's AI provider key. */
+export const aiKeyContext = (teamId: string): string => `ferrit-ai-key:${teamId}`
