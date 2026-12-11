@@ -42,6 +42,11 @@ const monitorListSearch = {
 export const AppRoute = Route.union({
   Overview: Route.make("/", { search: monitorListSearch }),
   Monitors: Route.make("/monitors", { search: monitorListSearch }),
+  // The public playground: no account needed, and nothing runs on the server.
+  Demo: Route.make("/demo"),
+  // Linked from the playground; signed-in visitors are sent on to the overview.
+  Login: Route.make("/login"),
+  Signup: Route.make("/signup"),
   // Before /monitors/:id, so "new" isn't read as a monitor id.
   NewMonitor: Route.make("/monitors/new"),
   Monitor: Route.make("/monitors/:id", {

@@ -13,13 +13,14 @@ import { AuthPage } from "./components/AuthPage.ts"
 import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
 import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
+import { DemoPage, demoShopUrl } from "./routes/DemoPage.ts"
 import { MonitorPage } from "./routes/MonitorPage.ts"
 import { NewAutoTestPage } from "./routes/NewAutoTestPage.ts"
 import { SecretsSettings } from "./components/autotest/SecretsSettings.ts"
 import { RunnerSettings } from "./components/autotest/RunnerSettings.ts"
 import { AiSettings } from "./components/autotest/AiSettings.ts"
 import { PageTabs } from "./components/ui/tabs.ts"
-import { AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
+import { AppNavigation, AppRoute, MonitorStatusFilter, type MonitorKindFilter, type MonitorListRoute } from "./routes.ts"
 import type { CheckSample } from "../domain/UptimeStats.ts"
 import type { MonitorListState } from "./components/MonitorList.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
@@ -67,8 +68,6 @@ const styles = stylex.create({
   },
 })
 
-// The root wraps the routes with `navigable` for `push`/`replace`.
-const AppNavigation = Router.navigable(AppRoute)
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
@@ -81,6 +80,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   SucceededSignOut: {},
   RequestedRetryMonitors: {},
   RequestedRetryTeams: {},
+  SignedIn: {},
 })
 
 
@@ -133,8 +133,19 @@ export const AppNoDeps = Html.component({
   }),
   message: AppMessage,
   queries: {
-    session: { query: Session, args: () => ({}) },
-    teams: { query: Teams, args: () => ({}) },
+    session: {
+      query: Session,
+      args: () => ({}),
+      // /login and /signup have nothing to show once there's a session.
+      onChange: (result) => AsyncResult.isSuccess(result) && result.value !== null ? AppMessage.SignedIn() : undefined,
+    },
+    // Teams need a session. Asking while signed out only earns a 401, and
+    // that failure would still be on screen after the visitor signs in.
+    teams: {
+      query: Teams,
+      args: ({ queries }) =>
+        AsyncResult.isSuccess(queries.session) && queries.session.value !== null ? {} : undefined,
+    },
     monitors: {
       query: Monitors,
       args: ({ model, queries }) => {
@@ -178,6 +189,10 @@ export const AppNoDeps = Html.component({
       return teamId === undefined ? $.model : $.run(RetryMonitors.make({ teamId }))
     },
     RequestedRetryTeams: ($) => $.run(RetryTeams.make()),
+    SignedIn: ($) =>
+      $.model.route._tag === "Login" || $.model.route._tag === "Signup"
+        ? $.run(AppNavigation.Overview.replace().pipe(Command.asNoop))
+        : $.model,
   },
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
@@ -186,6 +201,13 @@ export const AppNoDeps = Html.component({
   head: ({ model }) => [Head.title(`${pageTitle(model.route)} · Ferrit`)],
   view: (h, model) => {
     const sessionResult = h.queries.session
+
+    // The playground is public, and sits outside the app shell: visitors see it
+    // before signing up, and signed-in users can still open it.
+    if (model.route._tag === "Demo") {
+      const signedIn = AsyncResult.isSuccess(sessionResult) && sessionResult.value !== null
+      return DemoPage(h, { props: { shopUrl: demoShopUrl(), ...(signedIn ? { signedIn } : {}) } })
+    }
     const teamsResult = h.queries.teams
 
     // --- session gate ------------------------------------------------------
@@ -194,7 +216,9 @@ export const AppNoDeps = Html.component({
     }
     const session = sessionResult.value
     if (session === null) {
-      return AuthPage(h, { props: {} })
+      // Keyed by form, so moving between /login and /signup opens the right one.
+      const signup = model.route._tag === "Signup"
+      return AuthPage(h, { key: signup ? "signup" : "login", props: signup ? { initialView: "signup" as const } : {} })
     }
 
     const teams = teamsValue(teamsResult)
@@ -298,6 +322,11 @@ export const AppNoDeps = Html.component({
         content: sx(h.div.key(AppRoute.printPath(route)), null).children(AppRoute.match(route, {
           Overview: (route) => monitorListPage(route),
           Monitors: (route) => monitorListPage(route),
+          // Drawn only outside the shell (above); here for the exhaustive match.
+          Demo: () => [],
+          // A signed-in visitor on /login or /signup is moved to the overview (SignedIn).
+          Login: () => [sx(h.p, styles.muted).children("Loading…")],
+          Signup: () => [sx(h.p, styles.muted).children("Loading…")],
           Monitor: (route) => [
             MonitorPage(h, {
               props: {
@@ -374,6 +403,9 @@ const pageTitle = (route: AppRoute): string =>
   AppRoute.match(route, {
     Overview: () => "Overview",
     Monitors: () => "Monitors",
+    Demo: () => "Playground",
+    Login: () => "Log in",
+    Signup: () => "Create account",
     Monitor: () => "Monitor",
     NewMonitor: () => "New HTTP monitor",
     NewAutoTest: () => "New auto test",

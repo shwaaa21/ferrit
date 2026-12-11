@@ -3,14 +3,16 @@ import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { HtmlServer } from "@effect/ui/html"
 import { Router } from "@effect/ui"
-import { AppRoute } from "./routes.ts"
-import { AppNoDeps, SignOut } from "./App.ts"
+import { AppNavigation, AppRoute } from "./routes.ts"
+import { AppMessage, AppNoDeps, SignOut } from "./App.ts"
+import { Story } from "@effect/ui/testing"
 import { LoadSidebarCollapsed, SaveSidebarCollapsed } from "./components/AppShell.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
 
-const TestLayers = Layer.mergeAll(
+const testLayersWith = (teams: Layer.Layer<Teams>) =>
+  Layer.mergeAll(
   Session.toLayer(() => Effect.succeed({ userName: "Ada", userEmail: "ada@example.com" })),
-  Teams.toLayer(() => Effect.succeed([{ id: "t1", name: "Alpha" }])),
+  teams,
   Monitors.toLayer(() =>
     Effect.succeed([
       { id: "m1", teamId: "t1", kind: "http" as const, name: "Alpha site", url: "https://alpha.example.com", status: "up" as const },
@@ -20,19 +22,40 @@ const TestLayers = Layer.mergeAll(
   TeamChecks.toLayer(() => Effect.succeed([])),
   SignOut.layer,
   Layer.mergeAll(LoadSidebarCollapsed.layer, SaveSidebarCollapsed.layer).pipe(Layer.provide(KeyValueStore.layerMemory)),
-)
+  )
+
+const TestLayers = testLayersWith(Teams.toLayer(() => Effect.succeed([{ id: "t1", name: "Alpha" }])))
 
 // Renders the app as it ships, at a URL, with an in-memory Router.
-const renderAt = async (url: string): Promise<string> => {
+const renderAt = async (url: string, session: { userName: string; userEmail: string } | null = { userName: "Ada", userEmail: "ada@example.com" }): Promise<string> => {
   const out = await Effect.runPromise(
     HtmlServer.renderToHtml(AppNoDeps, Router.props(AppRoute)).pipe(
-      Effect.provide(Layer.mergeAll(TestLayers, Router.memory({ routes: AppRoute, url }))),
+      Effect.provide(Layer.mergeAll(TestLayers, Session.toLayer(() => Effect.succeed(session)), Router.memory({ routes: AppRoute, url }))),
     ),
   )
   return out.html
 }
 
 describe("App", () => {
+  it("doesn't ask for teams while signed out, so a sign-in doesn't inherit an old 401", async () => {
+    let teamLoads = 0
+    const counting = testLayersWith(Teams.toLayer(() => Effect.sync(() => {
+      teamLoads++
+      return [{ id: "t1", name: "Alpha" }]
+    })))
+    const render = (session: { userName: string; userEmail: string } | null) =>
+      Effect.runPromise(
+        HtmlServer.renderToHtml(AppNoDeps, Router.props(AppRoute)).pipe(
+          Effect.provide(Layer.mergeAll(counting, Session.toLayer(() => Effect.succeed(session)), Router.memory({ routes: AppRoute, url: "/" }))),
+        ),
+      )
+
+    await render(null)
+    expect(teamLoads).toBe(0)
+
+    await render({ userName: "Ada", userEmail: "ada@example.com" })
+    expect(teamLoads).toBeGreaterThan(0)
+  })
   it("renders the authenticated app shell when session + teams resolve", async () => {
     const html = await renderAt("/")
     expect(html).toContain("Ferrit")
@@ -120,4 +143,35 @@ describe("App", () => {
     expect(html).toContain("Page not found")
     expect(html).not.toMatch(/aria-current="page"[^>]*data-nav/)
   })
+
+  it("shows the playground to a signed-out visitor, outside the app shell", async () => {
+    const html = await renderAt("/demo", null)
+    expect(html).toContain('aria-label="Demo script"')
+    expect(html).toContain("Create an account to run it")
+    expect(html).not.toContain("Welcome back")
+  })
+
+  it("opens /signup on the sign-up form and /login on the log-in form", async () => {
+    expect(await renderAt("/signup", null)).toContain("Create your account")
+    expect(await renderAt("/login", null)).toContain("Welcome back")
+  })
+
+  it("leaves /login and /signup for the overview once there's a session", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const s = yield* Story.make(AppNoDeps, { route: AppRoute.Signup() })
+      s.loaded("checks", [])
+      s.loaded("session", { userName: "Ada", userEmail: "ada@example.com" })
+      const toOverview = AppNavigation.Overview.replace()
+      s.expectExact(toOverview).resolve(toOverview, "navigated")
+      s.loaded("teams", [])
+    }))))
+
+  it("stays on any other page when the session arrives", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      const s = yield* Story.make(AppNoDeps, { route: AppRoute.Demo() })
+      s.loaded("checks", [])
+      s.loaded("session", { userName: "Ada", userEmail: "ada@example.com" }).expectNone()
+      s.loaded("teams", [])
+      s.send(AppMessage.ChangedRoute({ route: AppRoute.Teams() })).expectNone()
+    }))))
 })

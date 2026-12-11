@@ -118,7 +118,10 @@ export class SignUp extends Command.Service<SignUp>()("SignUp", {
 
 // --- Component -------------------------------------------------------------
 
-export const AuthPageProps = Schema.Struct({})
+export const AuthPageProps = Schema.Struct({
+  /** Open on the sign-up form, as /signup and the playground's "Create an account" link do. */
+  initialView: Schema.optionalKey(Schema.Literals(["login", "signup"])),
+})
 
 const AuthPageBase = Html.component({
   name: "AuthPage",
@@ -126,7 +129,7 @@ const AuthPageBase = Html.component({
   model: Schema.Struct({ view: Schema.Literals(["login", "signup"]), error: Schema.NullOr(Schema.String) }),
   message: AuthPageMessage,
 }).make({
-  init: () => ({ view: "login" as const, error: null }),
+  init: ($) => ({ view: $.props.initialView ?? ("login" as const), error: null }),
   update: {
     SelectedView: ($, { view }) => $.evolve({ view, error: null }),
     SubmittedLogin: ($, { email, password }) =>

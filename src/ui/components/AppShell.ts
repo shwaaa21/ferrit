@@ -47,6 +47,9 @@ export const navIdOf = (route: AppRoute): AppNavId | undefined =>
   AppRoute.match(route, {
     Overview: () => "overview" as const,
     Monitors: () => "monitors" as const,
+    Demo: () => undefined,
+    Login: () => undefined,
+    Signup: () => undefined,
     Monitor: () => "monitors" as const,
     NewMonitor: () => "monitors" as const,
     NewAutoTest: () => "monitors" as const,

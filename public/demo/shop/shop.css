@@ -1,0 +1,82 @@
+/* The demo shop behind the /demo playground. Static so it works in dev and in
+   a production build, and same-origin so the playground can preview it. */
+:root {
+  color-scheme: light dark;
+  --bg: #fafaf9;
+  --panel: #ffffff;
+  --fg: #1c1917;
+  --muted: #78716c;
+  --line: #e7e5e4;
+  --accent: #ea580c;
+  --accent-fg: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171412;
+    --panel: #211d1a;
+    --fg: #fafaf9;
+    --muted: #a8a29e;
+    --line: #3a332e;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: 20px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.shop { max-width: 640px; margin: 0 auto; }
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand { font-weight: 700; letter-spacing: -0.02em; text-decoration: none; color: var(--fg); }
+nav { display: flex; gap: 16px; }
+a { color: var(--accent); }
+
+main { padding-top: 24px; }
+
+h1 { margin: 0 0 8px; font-size: 1.6rem; letter-spacing: -0.02em; }
+p { margin: 0 0 16px; color: var(--muted); }
+
+form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 20px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; color: var(--muted); }
+input, select {
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+}
+button {
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.card { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.results li { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+.hidden { display: none; }
+.notice { padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--fg); }
+.count { font-variant-numeric: tabular-nums; }
