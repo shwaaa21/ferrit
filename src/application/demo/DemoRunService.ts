@@ -217,7 +217,12 @@ export class DemoRunService extends Context.Service<DemoRunService, {
             })
           )
 
-          yield* runs.attachMonitor(run.id, monitor.id)
+          // The monitor is what the visitor came for. A failure to note it on
+          // the run is logged, not reported: the claim already stands, so a
+          // retry would only say "claimed" and a fresh run would duplicate it.
+          yield* runs.attachMonitor(run.id, monitor.id).pipe(
+            Effect.catch((error) => Effect.logWarning(`demo claim: monitor ${monitor.id} created but not attached to run ${run.id} (${error.operation})`)),
+          )
           return monitor
         })
 

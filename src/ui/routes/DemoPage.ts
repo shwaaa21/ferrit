@@ -15,9 +15,10 @@ import { Button } from "../components/ui/button.ts"
 import { Icon } from "../components/icons.ts"
 import { fieldStyles } from "../components/fieldStyles.ts"
 
-// An in-tab trial of auto tests: the same parser the server uses, its
-// describe-back output, and a real (static, same-origin) shop to click through.
-// No browser run happens here; a real run needs a server-side runner.
+// The /demo playground: the same parser the server uses, its describe-back
+// output, a real (static, same-origin) shop to click through, and one real
+// run on Ferrit's server-side runner (RunDemoTest) that a signed-in visitor
+// can keep as an auto test (KeepDemoRun). No browser runs in the visitor's tab.
 
 /** The playground's starting script, opening the demo shop. */
 export const demoStarterScript = (shopUrl: string): string =>
@@ -114,6 +115,8 @@ export const DemoPageMessage = UiSchema.TaggedEnum({
   MovedStep: { delta: Schema.Number },
   ClickedRun: {},
   SucceededRun: {
+    /** The script that ran, so a result for a script edited since is dropped. */
+    script: Schema.String,
     token: Schema.String,
     name: Schema.String,
     result: GuestRunResult,
@@ -137,7 +140,7 @@ export class RunDemoTest extends Command.Service<RunDemoTest>()("demo/RunDemoTes
       catch: (cause) => cause instanceof ApiError ? cause : new ApiError({ status: 0, message: "Could not run the test" }),
     }).pipe(
       Effect.match({
-        onSuccess: (reply) => DemoPageMessage.SucceededRun({ token: reply.token, name: reply.name, result: reply.result }),
+        onSuccess: (reply) => DemoPageMessage.SucceededRun({ script, token: reply.token, name: reply.name, result: reply.result }),
         onFailure: (error) => DemoPageMessage.FailedRun({ message: error.message }),
       }),
     )
@@ -212,7 +215,9 @@ const DemoPageBase = Html.component({
       return $.evolve({ current: clamp($.model.current + delta, count) })
     },
     ClickedRun: ($) => $.evolve({ runError: null, claimError: null }).run(RunDemoTest.make({ script: $.model.script })),
-    SucceededRun: ($, { token, name, result }) => $.evolve({ run: { token, name, result }, runError: null }),
+    // Edited while it ran: keeping this result would save a script nobody ran.
+    SucceededRun: ($, { script, token, name, result }) =>
+      script !== $.model.script ? $.model : $.evolve({ run: { token, name, result }, runError: null }),
     FailedRun: ($, { message }) => $.evolve({ runError: message }),
     ClickedKeepRun: ($) => {
       const run = $.model.run

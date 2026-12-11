@@ -10,7 +10,7 @@ import { PolicyService } from "../PolicyService.ts"
 import { TeamRepository } from "../TeamRepository.ts"
 import { TeamMemberRepository } from "../TeamMemberRepository.ts"
 import { TeamServiceLive } from "../TeamService.ts"
-import { GuestRunNotClaimable } from "../../domain/errors.ts"
+import { GuestRunNotClaimable, RepositoryError } from "../../domain/errors.ts"
 import { newGuestRun } from "../../domain/demo/GuestRun.ts"
 import { GuestRunRepository } from "./GuestRunRepository.ts"
 import {
@@ -29,12 +29,13 @@ const makeLayer = (
   runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed, 1200))),
   options: Parameters<typeof DemoRunService.layer>[0] = {},
   monitorRepository: Layer.Layer<MonitorRepository> = MonitorRepository.layerInMemory,
+  guestRunRepository: Layer.Layer<GuestRunRepository> = GuestRunRepository.layerInMemory,
 ) => {
   const deps = Layer.mergeAll(
     monitorRepository,
     TeamRepository.layerInMemory,
     TeamMemberRepository.layerInMemory,
-    GuestRunRepository.layerInMemory,
+    guestRunRepository,
     Clock.layerFixed("2026-12-11T10:00:00.000Z"),
     IdGenerator.layerDeterministic,
     runner.layer,
@@ -321,6 +322,27 @@ describe("DemoRunService.claim", () => {
       }).pipe(Effect.provide(makeLayer(undefined, {}, hangingCreate))),
     )
     expect(claimedAt).toBeUndefined()
+  })
+
+  it("returns the monitor when it was created but couldn't be linked back to the run", async () => {
+    const failingAttach = Layer.effect(
+      GuestRunRepository,
+      Effect.gen(function*() {
+        const inner = yield* GuestRunRepository
+        return GuestRunRepository.of({
+          ...inner,
+          attachMonitor: () => Effect.fail(new RepositoryError({ operation: "attachMonitor", cause: "db blip" })),
+        })
+      }),
+    ).pipe(Layer.provide(GuestRunRepository.layerInMemory))
+    const monitor = await Effect.runPromise(
+      Effect.gen(function*() {
+        yield* seedTeam("team-1", "user-1")
+        yield* seedRun()
+        return yield* claim({ userId: "user-1", teamId: "team-1" })
+      }).pipe(Effect.provide(makeLayer(undefined, {}, MonitorRepository.layerInMemory, failingAttach))),
+    )
+    expect(monitor.kind).toBe("auto_test")
   })
 
   it("returns NotFound for an unknown token", async () => {

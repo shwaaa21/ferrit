@@ -99,8 +99,8 @@ const keepRun = (claimToken: string | undefined): Effect.Effect<KeptRun | undefi
       catch: (cause) => cause instanceof ApiError ? cause : new ApiError({ status: 0, message: "Could not keep the test" }),
     }).pipe(
       Effect.match({
-        onSuccess: (monitor) => ({ monitorId: monitor.id }) as KeptRun,
-        onFailure: (error) => ({ keepProblem: keepProblemOf(error) }) as KeptRun,
+        onSuccess: (monitor): KeptRun => ({ monitorId: monitor.id }),
+        onFailure: (error): KeptRun => ({ keepProblem: keepProblemOf(error) }),
       }),
     )
 
@@ -286,9 +286,7 @@ const AuthPageBase = Html.component({
               ? `${isLogin ? "Log in" : "Create an account"} and the auto test you just ran is saved to your first monitor.`
               : isLogin
               ? "Log in to check on your monitors."
-              : model.claimToken === null
-              ? "Start monitoring in under a minute. No credit card required."
-              : "Create an account and the auto test you just ran is saved to your first monitor.",
+              : "Start monitoring in under a minute. No credit card required.",
           ),
           isLogin
             ? LoginForm(h, {

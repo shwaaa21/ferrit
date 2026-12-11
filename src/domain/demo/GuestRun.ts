@@ -125,17 +125,26 @@ export const claimRun = (
  * A readable name for a run: its first `# heading`, else the host of its
  * first `Go to`, else a generic name.
  */
+/** A monitor's name is at most 80 characters (`makeMonitor`), so a run's name is too. */
+export const GUEST_RUN_NAME_MAX = 80
+const DEFAULT_GUEST_RUN_NAME = "Demo auto test"
+
+const fitName = (name: string): string =>
+  name.length <= GUEST_RUN_NAME_MAX ? name : `${name.slice(0, GUEST_RUN_NAME_MAX - 1).trimEnd()}…`
+
 export const guestRunName = (script: string): string => {
   const parsed = parseAutoTestScript(script)
   const title = parsed.script.steps.find((step) => step.title !== undefined)?.title
-  if (title !== undefined && title.trim() !== "") return title.trim()
+  if (title !== undefined && title.trim() !== "") return fitName(title.trim())
   const goTo = parsed.script.steps.flatMap((step) => step.actions).find((action) => action._tag === "GoTo")
   if (goTo !== undefined && goTo._tag === "GoTo") {
+    let host: string
     try {
-      return new URL(goTo.url).host
+      host = new URL(goTo.url).host
     } catch {
-      return goTo.url
+      host = goTo.url.trim()
     }
+    if (host !== "") return fitName(host)
   }
-  return "Demo auto test"
+  return DEFAULT_GUEST_RUN_NAME
 }

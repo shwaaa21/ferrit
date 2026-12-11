@@ -37,4 +37,9 @@ describe("demoCookieHeader", () => {
     expect(header).toContain("SameSite=Lax")
     expect(readDemoVisitor(header.split(";")[0])).toBe(visitor)
   })
+
+  it("is Secure when the site is served over HTTPS", () => {
+    expect(demoCookieHeader(visitor, { secure: true })).toContain("; Secure")
+    expect(demoCookieHeader(visitor)).not.toContain("Secure")
+  })
 })

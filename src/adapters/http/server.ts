@@ -139,7 +139,7 @@ export const withWorker = <A, E, R>(services: Layer.Layer<A, E, R>, autoTests: A
     const retention = yield* RetentionService
     yield* Effect.forkScoped(Effect.forever(Effect.sleep("1 hour").pipe(
       Effect.andThen(retention.purge),
-      Effect.tap((counts) => Effect.logInfo(`retention purged checks=${counts.checks} artifacts=${counts.artifacts} jobs=${counts.jobs}`)),
+      Effect.tap((counts) => Effect.logInfo(`retention purged checks=${counts.checks} artifacts=${counts.artifacts} jobs=${counts.jobs} guestRuns=${counts.guestRuns}`)),
       Effect.catch((error) => Effect.logWarning(`retention failed: ${error.operation}`)),
     )))
   }))
@@ -366,6 +366,8 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
   const baseUrl = `http://127.0.0.1:${actualPort}`
 
   const auth: FerritAuth = createAuth(dbForAuth, { secret, baseURL: options.baseURL ?? baseUrl })
+  // Cookies we set ourselves are Secure whenever the public origin is HTTPS.
+  const secureCookies = (options.baseURL ?? baseUrl).startsWith("https://")
 
   const requireUser = Effect.fn("http.requireUser")(function*(req: IncomingMessage) {
     const cookie = req.headers["cookie"]
@@ -427,7 +429,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           expiresAt: DateTime.formatIso(view.expiresAt),
           result: view.result,
         },
-        ...(visitor === undefined ? { headers: { "set-cookie": demoCookieHeader(visitorId) } } : {}),
+        ...(visitor === undefined ? { headers: { "set-cookie": demoCookieHeader(visitorId, { secure: secureCookies }) } } : {}),
       }
     }
 

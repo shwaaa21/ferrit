@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect"
 import { Router } from "@effect/ui"
 import { renderToString } from "../testing.ts"
 import { AppNavigation, AppRoute } from "../routes.ts"
-import { DemoPage, DemoPageMessage, DemoPageNoDeps, KeepDemoRun, RunDemoTest } from "./DemoPage.ts"
+import { DemoPage, DemoPageMessage, DemoPageNoDeps, demoStarterScript, KeepDemoRun, RunDemoTest } from "./DemoPage.ts"
 import type { GuestRunResult } from "../../domain/demo/GuestRun.ts"
 
 const shopUrl = "https://demo.test/demo/shop/index.html"
@@ -97,7 +97,7 @@ describe("DemoPage", () => {
       const s = yield* Story.make(DemoPageNoDeps, { shopUrl })
       s.send(DemoPageMessage.ClickedRun())
         .expectExact(RunDemoTest)
-        .resolve(RunDemoTest, DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+        .resolve(RunDemoTest, DemoPageMessage.SucceededRun({ script: demoStarterScript(shopUrl), token: "claim-1", name: "Find a running shoe", result: passedRun }))
       assert.strictEqual(s.model.run?.token, "claim-1")
       assert.strictEqual(s.model.run?.result.status, "passed")
       s.send(DemoPageMessage.FailedRun({ message: "That took too long" }))
@@ -109,7 +109,7 @@ describe("DemoPage", () => {
       const s = yield* Story.make(DemoPageNoDeps, { shopUrl, signedIn: true })
       // Nothing to keep yet: the button does nothing rather than sending an empty token.
       s.send(DemoPageMessage.ClickedKeepRun()).expectNone()
-      s.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      s.send(DemoPageMessage.SucceededRun({ script: demoStarterScript(shopUrl), token: "claim-1", name: "Find a running shoe", result: passedRun }))
       const keep = KeepDemoRun.make({ token: "claim-1" })
       s.send(DemoPageMessage.ClickedKeepRun())
         .expectExact(keep)
@@ -122,7 +122,7 @@ describe("DemoPage", () => {
   story("says why a run couldn't be kept and leaves the result on screen", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(DemoPageNoDeps, { shopUrl, signedIn: true })
-      s.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      s.send(DemoPageMessage.SucceededRun({ script: demoStarterScript(shopUrl), token: "claim-1", name: "Find a running shoe", result: passedRun }))
       const keep = KeepDemoRun.make({ token: "claim-1" })
       s.send(DemoPageMessage.ClickedKeepRun())
         .expectExact(keep)
@@ -135,7 +135,7 @@ describe("DemoPage", () => {
     Effect.runPromise(Effect.gen(function*() {
       // App mounts the playground before the session query resolves.
       const root = yield* TestHost.mount(DemoPageNoDeps, { shopUrl })
-      root.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      root.send(DemoPageMessage.SucceededRun({ script: demoStarterScript(shopUrl), token: "claim-1", name: "Find a running shoe", result: passedRun }))
       yield* TestHost.settle
       expect(root.text()).toContain("Log in to keep it")
       root.setProps({ shopUrl, signedIn: true })
@@ -156,9 +156,20 @@ describe("DemoPage", () => {
   story("drops the last run when the script changes, so Keep can't save a script that wasn't run", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(DemoPageNoDeps, { shopUrl, signedIn: true })
-      s.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      s.send(DemoPageMessage.SucceededRun({ script: demoStarterScript(shopUrl), token: "claim-1", name: "Find a running shoe", result: passedRun }))
       assert.strictEqual(s.model.run?.token, "claim-1")
       s.send(DemoPageMessage.UpdatedScript({ value: 'Go to https://demo.test\nClick "Basket"' }))
+      assert.strictEqual(s.model.run, null)
+      s.send(DemoPageMessage.ClickedKeepRun()).expectNone()
+    }))
+
+  story("ignores a run result for a script that was edited while it ran", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(DemoPageNoDeps, { shopUrl, signedIn: true })
+      const ranScript = s.model.script
+      // The visitor edits the script while the run is in flight; its result then arrives.
+      s.send(DemoPageMessage.UpdatedScript({ value: 'Go to https://demo.test\nClick "Basket"' }))
+      s.send(DemoPageMessage.SucceededRun({ script: ranScript, token: "claim-1", name: "Find a running shoe", result: passedRun }))
       assert.strictEqual(s.model.run, null)
       s.send(DemoPageMessage.ClickedKeepRun()).expectNone()
     }))

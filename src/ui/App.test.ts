@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest"
 import { Effect, Layer } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { HtmlServer } from "@effect/ui/html"
-import { Router } from "@effect/ui"
+import { Component, Router } from "@effect/ui"
 import { AppRoute } from "./routes.ts"
-import { AppNoDeps, SignOut } from "./App.ts"
+import { AppMessage, AppNoDeps, ReloadSession, SignOut } from "./App.ts"
+import { Story } from "@effect/ui/testing"
 import { LoadSidebarCollapsed, SaveSidebarCollapsed } from "./components/AppShell.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
 
@@ -155,4 +156,15 @@ describe("App", () => {
     expect(html).toContain("Page not found")
     expect(html).not.toMatch(/aria-current="page"[^>]*data-nav/)
   })
+
+  it("re-reads the session when a sign-in lands on the playground because the run couldn't be kept", () =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+      // The sign-in page is gone by the time the playground shows, so the app refreshes the session itself.
+      const s = yield* Story.make(AppNoDeps, { route: AppRoute.Signup({ search: { claim: "claim-1" } }) })
+      s.loaded("session", null).loaded("checks", [])
+      s.send(AppMessage.ChangedRoute({ route: AppRoute.Demo({ search: { kept: "expired" } }) }))
+        .expectExact(ReloadSession.make())
+        .resolve(ReloadSession, Component.noop)
+      s.send(AppMessage.ChangedRoute({ route: AppRoute.Demo({ search: {} }) })).expectNone()
+    }))))
 })

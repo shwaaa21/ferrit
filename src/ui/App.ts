@@ -114,6 +114,9 @@ export const RetryMonitors = Command.make(
   ({ teamId }) => Monitors.invalidate({ teamId }).pipe(Effect.as(Component.noop)),
 )
 
+/** Re-reads the session. A sign-in whose run couldn't be kept lands on the playground with the sign-in page gone, so the app refreshes it. */
+export const ReloadSession = Command.make("ReloadSession", {}, () => Session.invalidate().pipe(Effect.as(Component.noop)))
+
 // --- Component -------------------------------------------------------------
 
 export type AppMessage = typeof AppMessage.Type
@@ -166,7 +169,10 @@ export const AppNoDeps = Html.component({
 }).make({
   init: ($) => ({ route: $.props.route, currentTeamId: null }),
   update: {
-    ChangedRoute: ($, { route }) => $.evolve({ route }),
+    ChangedRoute: ($, { route }) =>
+      route._tag === "Demo" && route.search.kept !== undefined
+        ? $.evolve({ route }).run(ReloadSession.make())
+        : $.evolve({ route }),
     ClickedBackToOverview: ($) => $.run(AppNavigation.Overview.push().pipe(Command.asNoop)),
     RequestedTeamChange: ($, { teamId }) => $.evolve({ currentTeamId: teamId }),
     // The URL is the only copy of the list's search, filter and page. Typing

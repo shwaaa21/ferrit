@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Predicate, Schema } from "effect"
 import { GuestRunResult } from "../../domain/demo/GuestRun.ts"
 import type { MonitorStatus } from "../lib/monitorsView.ts"
 import type { TeamOption } from "../lib/teams.ts"
@@ -12,6 +12,12 @@ export interface ApiMonitor {
   readonly paused: boolean
   readonly lastStatus?: string | undefined
 }
+
+/** Whether a reply has the fields a monitor view needs. */
+const isApiMonitor = (body: unknown): body is ApiMonitor =>
+  Predicate.isObject(body) &&
+  Predicate.isString(body["id"]) && Predicate.isString(body["teamId"]) && Predicate.isString(body["name"]) &&
+  Predicate.isString(body["url"]) && Predicate.isBoolean(body["paused"])
 
 export interface DashboardMonitorView {
   readonly id: string
@@ -237,7 +243,10 @@ export const runDemoTest = async (script: string, fetcher: Fetcher = fetch): Pro
 
 /** Keeps a guest run after signing up, turning it into an auto test monitor. */
 export const claimDemoRun = async (token: string, fetcher: Fetcher = fetch): Promise<DashboardMonitorView> => {
-  const body = (await sendJson("POST", "/api/demo/claim", { token }, "Could not keep the test", fetcher)) as ApiMonitor
+  const body: unknown = await sendJson("POST", "/api/demo/claim", { token }, "Could not keep the test", fetcher)
+  if (!isApiMonitor(body)) {
+    throw new ApiError({ status: 0, message: "The server sent an unexpected reply." })
+  }
   return toMonitorViewItem(body)
 }
 

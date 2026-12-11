@@ -27,5 +27,6 @@ export const readDemoVisitor = (cookieHeader: string | undefined): string | unde
   return undefined
 }
 
-export const demoCookieHeader = (visitorId: string): string =>
-  `${DEMO_COOKIE}=${encodeURIComponent(visitorId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DEMO_COOKIE_MAX_AGE_SECONDS}`
+/** `secure` when the site is served over HTTPS, so the cookie never travels in the clear. */
+export const demoCookieHeader = (visitorId: string, options: { readonly secure?: boolean } = {}): string =>
+  `${DEMO_COOKIE}=${encodeURIComponent(visitorId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DEMO_COOKIE_MAX_AGE_SECONDS}${options.secure === true ? "; Secure" : ""}`

@@ -70,4 +70,16 @@ describe("GuestRun", () => {
     expect(guestRunName("Go to https://shop.example.com/checkout\nClick \"Buy\"")).toBe("shop.example.com")
     expect(guestRunName("Click \"Buy\"")).toBe("Demo auto test")
   })
+
+  it("keeps the name within a monitor's 80 characters, so a long heading can still be kept", () => {
+    const heading = "Check that the full checkout journey works end-to-end for logged-in customers on mobile and desktop browsers"
+    const name = guestRunName(`# ${heading}\nGo to https://shop.example.com`)
+    expect(name.length).toBeLessThanOrEqual(80)
+    expect(name.startsWith("Check that the full checkout journey")).toBe(true)
+    expect(name.endsWith("…")).toBe(true)
+  })
+
+  it("falls back to a default name when the address has no host", () => {
+    expect(guestRunName("Go to file:///etc/hosts")).toBe("Demo auto test")
+  })
 })
