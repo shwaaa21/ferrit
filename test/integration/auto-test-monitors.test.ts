@@ -157,7 +157,7 @@ describe("auto tests over HTTP", { timeout: 60_000 }, () => {
     expect((await api(cookie, `/api/teams/${teamId}/secrets`)).body).toEqual([])
   })
 
-  it("starts due auto tests in the background on a tick", async () => {
+  it("starts due auto tests in the background on a tick", { timeout: 120_000 }, async () => {
     const { cookie, teamId } = await signUpWithTeam("jm-tick")
     const created = await api(cookie, `/api/teams/${teamId}/monitors`, {
       method: "POST",
@@ -172,9 +172,11 @@ describe("auto tests over HTTP", { timeout: 60_000 }, () => {
     }
     const tick = await server.tick()
     expect(tick.autoTestsStarted).toBeGreaterThanOrEqual(1)
+    // The tick queues every due auto test in the (shared) test database; this
+    // one runs when a worker reaches it, so allow for others ahead of it.
     let history: Array<{ success: boolean }> = []
-    for (let i = 0; i < 100 && history.length === 0; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
+    for (let i = 0; i < 450 && history.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
       history = (await api(cookie, `/api/monitors/${created.body.id}/checks`)).body
     }
     expect(history.map((c) => c.success)).toEqual([true])

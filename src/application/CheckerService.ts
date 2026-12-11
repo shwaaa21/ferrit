@@ -16,6 +16,8 @@ import { HttpChecker } from "./HttpChecker.ts"
 import { IdGenerator } from "./IdGenerator.ts"
 import { MonitorRepository } from "./MonitorRepository.ts"
 import { AlertService } from "./AlertService.ts"
+import { BrowserJobQueue } from "./jobs/BrowserJobQueue.ts"
+import { PRIORITY_RUN_NOW, PRIORITY_SCHEDULED } from "../domain/jobs/BrowserJob.ts"
 
 export interface CheckerOptions {
   /** Delay before the single NetworkError retry. 0 disables waiting (tests). */
@@ -25,6 +27,10 @@ export interface CheckerOptions {
    * false only for local development against sites on your own machine.
    */
   readonly blockPrivateNetwork?: boolean | undefined
+  /** Record auto test runs and keep the video of failed ones. Default true. */
+  readonly recordFailureVideos?: boolean | undefined
+  /** How long Run now waits for a worker to finish an auto test. Default 6 minutes. */
+  readonly runNowTimeoutMs?: number | undefined
 }
 
 const DEFAULT_RETRY_DELAY_MS = 500
@@ -60,10 +66,18 @@ export class CheckerService extends Context.Service<CheckerService, {
     monitorId: string,
   ) => Effect.Effect<CheckResult, NotFound | ValidationError | RepositoryError | RunnerError>
   /**
+   * Runs an auto test here, in this process's browser runner, and records the
+   * result (status, alerts). What a browser worker does with a claimed job.
+   */
+  readonly runAutoTest: (
+    monitorId: string,
+  ) => Effect.Effect<CheckResult, NotFound | ValidationError | RepositoryError | RunnerError>
+  /**
    * Checks every due monitor. HTTP checks run in turn and are counted in
-   * `checked`; due auto tests are claimed (rescheduled) and started in the
-   * background, counted in `autoTestsStarted`, so a slow auto test never delays
-   * HTTP checks. The browser runner limits how many auto tests run at once.
+   * `checked`; due auto tests are claimed (rescheduled) and, when there's a job
+   * queue, queued for the browser workers, otherwise started here in the
+   * background; either way counted in `autoTestsStarted`, so a slow auto test
+   * never delays HTTP checks.
    */
   readonly tick: () => Effect.Effect<{ checked: number; autoTestsStarted: number }, NotFound | ValidationError | RepositoryError>
   readonly purgeOldResults: (olderThan: DateTime.Utc) => Effect.Effect<number, RepositoryError>
@@ -87,6 +101,9 @@ export class CheckerService extends Context.Service<CheckerService, {
         const browserRunner = yield* Effect.serviceOption(BrowserRunner)
         const autoTestRuns = yield* Effect.serviceOption(AutoTestRunRepository)
         const secretStore = yield* Effect.serviceOption(SecretStore)
+        // Optional: with a job queue, auto tests run on browser workers (J5).
+        const queue = yield* Effect.serviceOption(BrowserJobQueue)
+        const runNowTimeoutMs = options.runNowTimeoutMs ?? 360_000
         const blockPrivateNetwork = options.blockPrivateNetwork ?? true
         // Background auto test runs belong to the checker's lifetime.
         const scope = yield* Effect.scope
@@ -170,6 +187,8 @@ export class CheckerService extends Context.Service<CheckerService, {
             ...(settings.blockRequests !== undefined ? { blockRequests: settings.blockRequests } : {}),
             secrets,
             blockPrivateNetwork,
+            // Kept only when the run fails, as evidence of what happened.
+            recordVideo: options.recordFailureVideos ?? true,
           })
           const passed = run.status === "passed"
           const result = new CheckResult({
@@ -185,17 +204,47 @@ export class CheckerService extends Context.Service<CheckerService, {
           return result
         })
 
+        const findMonitor = (monitorId: string) =>
+          Effect.gen(function*() {
+            const found = yield* monitors.findById(monitorId)
+            if (found._tag === "None" || found.value.deletedAt !== undefined) {
+              return yield* new NotFound({ resource: "monitor", id: monitorId })
+            }
+            return found.value
+          })
+
+        const runAutoTest = Effect.fn("CheckerService.runAutoTest")(function*(monitorId: string) {
+          const monitor = yield* findMonitor(monitorId)
+          const result = yield* checkAutoTest(monitor)
+          yield* recordOutcome(monitor, result)
+          yield* Effect.logInfo(`check monitor=${monitor.id} kind=auto_test success=${String(result.success)} durationMs=${result.latencyMs}`)
+          return result
+        })
+
+        /** Run now on a worker: queue it ahead of scheduled runs and wait for the check it produces. */
+        const runOnWorker = (monitor: Monitor, jobs: BrowserJobQueue["Service"]) =>
+          Effect.gen(function*() {
+            const job = yield* jobs.enqueue({ id: yield* ids.generate, kind: "auto_test_run", teamId: monitor.teamId, monitorId: monitor.id, priority: PRIORITY_RUN_NOW }, yield* clock.now)
+            const deadline = Date.now() + runNowTimeoutMs
+            while (Date.now() < deadline) {
+              yield* Effect.sleep("500 millis")
+              const current = yield* jobs.get(job.id)
+              if (current._tag === "None") break
+              if (current.value.status === "failed") return yield* new RunnerError({ message: current.value.error ?? "The browser worker couldn't run it." })
+              const checkId = current.value.checkId
+              if (current.value.status === "done" && checkId !== undefined) {
+                const recent = yield* checks.listRecent(monitor.id, 10)
+                const found = recent.find((check) => check.id === checkId)
+                if (found !== undefined) return found
+              }
+            }
+            return yield* new RunnerError({ message: "No browser worker picked it up in time. Is a worker running?" })
+          })
+
         const checkOne = Effect.fn("CheckerService.checkOne")(function*(monitorId: string) {
-          const found = yield* monitors.findById(monitorId)
-          if (found._tag === "None" || found.value.deletedAt !== undefined) {
-            return yield* new NotFound({ resource: "monitor", id: monitorId })
-          }
-          const monitor = found.value
+          const monitor = yield* findMonitor(monitorId)
           if (monitorKind(monitor) === "auto_test") {
-            const result = yield* checkAutoTest(monitor)
-            yield* recordOutcome(monitor, result)
-            yield* Effect.logInfo(`check monitor=${monitor.id} kind=auto_test success=${String(result.success)} durationMs=${result.latencyMs}`)
-            return result
+            return queue._tag === "Some" ? yield* runOnWorker(monitor, queue.value) : yield* runAutoTest(monitorId)
           }
           return yield* checkHttp(monitor)
         })
@@ -265,6 +314,11 @@ export class CheckerService extends Context.Service<CheckerService, {
                 if (monitorKind(monitor) === "auto_test") {
                   // Claim it first, so the next tick doesn't start it again while it runs.
                   yield* monitors.update(new Monitor({ ...monitor, nextCheckAt: computeNextCheckAt(now, monitor.intervalMinutes), updatedAt: now }))
+                  if (queue._tag === "Some") {
+                    yield* queue.value.enqueue({ id: yield* ids.generate, kind: "auto_test_run", teamId: monitor.teamId, monitorId: monitor.id, priority: PRIORITY_SCHEDULED }, now)
+                    autoTestsStarted += 1
+                    continue
+                  }
                   if (browserRunner._tag === "None") {
                     yield* Effect.logWarning(`auto test=${monitor.id} skipped: no browser runner on this server`)
                     continue
@@ -297,7 +351,7 @@ export class CheckerService extends Context.Service<CheckerService, {
           return yield* checks.purgeBefore(olderThan)
         })
 
-        return CheckerService.of({ checkOne, tick, purgeOldResults })
+        return CheckerService.of({ checkOne, runAutoTest, tick, purgeOldResults })
       }),
     )
 

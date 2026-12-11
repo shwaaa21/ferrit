@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "drizzle.config.ts", "server/dev-server.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": ["vite.config.ts", "drizzle.config.ts", "server/dev-server.ts", "server/worker.ts", "scripts/**/*.ts", "test/**/*.ts"]
 }

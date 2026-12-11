@@ -25,6 +25,8 @@ const styles = stylex.create({
   note: { gridColumn: "3 / 5", fontSize: "0.75rem", color: tokens.fgMuted },
   error: { gridColumn: "3 / 5", fontSize: "0.8125rem", color: tokens.dangerText, fontWeight: 500 },
   shots: { display: "flex", flexWrap: "wrap", gap: 12 },
+  videoFigure: { margin: 0, display: "flex", flexDirection: "column", gap: 6 },
+  video: { width: "100%", maxWidth: 720, borderRadius: tokens.radiusSm, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border, backgroundColor: "#000" },
   shot: { display: "flex", flexDirection: "column", gap: 4, fontSize: "0.75rem", color: tokens.fgMuted, textDecoration: "none" },
   shotImage: { width: 240, height: 135, objectFit: "cover", objectPosition: "top", borderRadius: tokens.radiusSm, borderWidth: 1, borderStyle: "solid", borderColor: tokens.border },
   evidence: { fontSize: "0.8125rem", color: tokens.fgMuted },
@@ -68,6 +70,12 @@ export const AutoTestRunView = <M>(h: Html.H<M>, run: AutoTestRun) => {
         )
       ),
     ),
+    result.videoUrl === undefined
+      ? null
+      : sx(h.figure, styles.videoFigure).children(
+        sx(h.video.attr("src", result.videoUrl).attr("controls", "").attr("preload", "metadata").attr("aria-label", "Video of the failed run"), styles.video),
+        sx(h.figcaption, styles.evidence).children("Video of the run, up to where it failed."),
+      ),
     result.consoleErrors.length === 0 ? null : sx(h.details, styles.evidence).children(
       sx(h.summary, styles.evidenceSummary).children(`Console errors (${result.consoleErrors.length})`),
       sx(h.ul, styles.evidenceList).children(...result.consoleErrors.map((e, i) => h.li.key(String(i)).children(e))),

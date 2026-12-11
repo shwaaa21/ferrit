@@ -34,3 +34,4 @@ repos/effect/
 
 # Local auto test run output (pnpm autotest:run)
 autotest-results/
+.artifacts/

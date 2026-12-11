@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node server/dev-server.ts",
+    "worker": "node server/worker.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "prepare": "effect-tsgo patch --typescript --oxlint",
     "test": "vitest run src",
-    "test:integration": "vitest run test/integration",
+    "test:integration": "vitest run test/integration --no-file-parallelism",
     "test:browser": "vitest run test/browser",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
+    "@aws-sdk/client-s3": "3.1189.0",
     "@effect/platform-node": "4.1.7",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263",
     "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@6679263",

@@ -51,6 +51,8 @@ export interface AutoTestResult {
   readonly screenshots: ReadonlyArray<Screenshot>
   readonly consoleErrors: ReadonlyArray<string>
   readonly failedRequests: ReadonlyArray<FailedRequest>
+  /** A WebM video of the run, kept only when it failed and video was asked for. */
+  readonly video?: Uint8Array
 }
 
 /** Evidence lists are capped so a noisy page can't bloat a result. */

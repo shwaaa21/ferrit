@@ -36,6 +36,8 @@ export interface RunOptions {
    * true; turned off only for local development and tests.
    */
   readonly blockPrivateNetwork?: boolean
+  /** Record a video of the run, kept in the result only if the run fails. Default false. */
+  readonly recordVideo?: boolean
 }
 
 export interface ResolvedRunOptions {
@@ -48,6 +50,7 @@ export interface ResolvedRunOptions {
   readonly extraHeaders: Readonly<Record<string, string>>
   readonly blockRequests: ReadonlyArray<string>
   readonly blockPrivateNetwork: boolean
+  readonly recordVideo: boolean
 }
 
 export const DEFAULT_ACTION_TIMEOUT_MS = 15_000
@@ -68,6 +71,7 @@ export const resolveRunOptions = (options: RunOptions = {}): ResolvedRunOptions 
   extraHeaders: options.extraHeaders ?? {},
   blockRequests: (options.blockRequests ?? []).filter((pattern) => pattern.trim() !== ""),
   blockPrivateNetwork: options.blockPrivateNetwork ?? true,
+  recordVideo: options.recordVideo ?? false,
 })
 
 /** What the page looks like now (docs/auto-tests.md §6.2 `look`). Secrets are masked. */
