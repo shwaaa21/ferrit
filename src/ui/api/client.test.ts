@@ -1,13 +1,27 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   ApiError,
+  claimDemoRun,
   createMonitor,
   fetchChecks,
   fetchMonitors,
   fetchTeams,
   mergeCheckSamples,
+  runDemoTest,
   toMonitorViewItem,
 } from "./client.ts"
+
+const demoReply = {
+  token: "claim-1",
+  name: "Find a running shoe",
+  expiresAt: "2026-12-11T12:45:00.000Z",
+  result: {
+    status: "passed",
+    durationMs: 1200,
+    summary: "Passed in 1.2s",
+    steps: [{ line: 1, status: "passed", actions: [{ line: 2, description: 'Click "Search"', status: "passed" }] }],
+  },
+}
 
 const ok = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
@@ -126,6 +140,69 @@ describe("createMonitor", () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(400)
     expect((error as ApiError).field).toBe("url")
+  })
+})
+
+describe("runDemoTest", () => {
+  it("POSTs the script with cookies and returns the verdict and claim token", async () => {
+    const fetcher = vi.fn(async () => created(demoReply))
+    const reply = await runDemoTest('Go to https://demo.test\nClick "Search"', fetcher as unknown as typeof fetch)
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/demo/runs",
+      expect.objectContaining({ method: "POST", credentials: "include" }),
+    )
+    const [, init] = (fetcher.mock.calls[0] ?? []) as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ script: 'Go to https://demo.test\nClick "Search"' })
+    expect(reply.token).toBe("claim-1")
+    expect(reply.result.status).toBe("passed")
+    expect(reply.result.steps[0]?.actions[0]?.description).toBe('Click "Search"')
+  })
+
+  it("refuses a reply that isn't a well-formed run", async () => {
+    const missingToken = vi.fn(async () => created({ ...demoReply, token: undefined }))
+    const error = await runDemoTest("x", missingToken as unknown as typeof fetch).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).message).toContain("unexpected demo reply")
+
+    const badResult = vi.fn(async () => created({ ...demoReply, result: { status: "maybe" } }))
+    const error2 = await runDemoTest("x", badResult as unknown as typeof fetch).catch((e: unknown) => e)
+    expect(error2).toBeInstanceOf(ApiError)
+    expect((error2 as ApiError).message).toContain("unexpected demo result")
+  })
+
+  it("surfaces the server's reason when it can't run the test", async () => {
+    const fetcher = vi.fn(async () =>
+      err(400, { tag: "ValidationError", field: "kind", message: "This server can't run demo auto tests: no browser runner is configured." }),
+    )
+    const error = await runDemoTest("x", fetcher as unknown as typeof fetch).catch((e: unknown) => e)
+    expect((error as ApiError).status).toBe(400)
+    expect((error as ApiError).message).toContain("no browser runner is configured")
+  })
+})
+
+describe("claimDemoRun", () => {
+  it("POSTs the token with cookies and returns the monitor it became", async () => {
+    const fetcher = vi.fn(async () =>
+      created({ id: "m1", teamId: "t1", kind: "auto_test", name: "Find a running shoe", url: "https://demo.test", paused: false }),
+    )
+    const monitor = await claimDemoRun("claim-1", fetcher as unknown as typeof fetch)
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/demo/claim",
+      expect.objectContaining({ method: "POST", credentials: "include" }),
+    )
+    const [, init] = (fetcher.mock.calls[0] ?? []) as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ token: "claim-1" })
+    expect(monitor.kind).toBe("auto_test")
+    expect(monitor.id).toBe("m1")
+  })
+
+  it("surfaces an expired or spent claim as an error", async () => {
+    const fetcher = vi.fn(async () => err(410, { tag: "GuestRunNotClaimable", reason: "expired", message: "This run has expired. Run the test again to keep it." }))
+    const error = await claimDemoRun("claim-1", fetcher as unknown as typeof fetch).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(410)
+    expect((error as ApiError).message).toContain("expired")
+    expect((error as ApiError).reason).toBe("expired")
   })
 })
 

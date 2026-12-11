@@ -23,16 +23,29 @@ const TestLayers = Layer.mergeAll(
 )
 
 // Renders the app as it ships, at a URL, with an in-memory Router.
-const renderAt = async (url: string): Promise<string> => {
+const renderAt = async (url: string, session: { userName: string; userEmail: string } | null = { userName: "Ada", userEmail: "ada@example.com" }): Promise<string> => {
   const out = await Effect.runPromise(
     HtmlServer.renderToHtml(AppNoDeps, Router.props(AppRoute)).pipe(
-      Effect.provide(Layer.mergeAll(TestLayers, Router.memory({ routes: AppRoute, url }))),
+      Effect.provide(Layer.mergeAll(TestLayers, Session.toLayer(() => Effect.succeed(session)), Router.memory({ routes: AppRoute, url }))),
     ),
   )
   return out.html
 }
 
 describe("App", () => {
+  it("explains on the playground why a run wasn't kept", async () => {
+    const html = await renderAt("/demo?kept=expired")
+    expect(html).toContain("That run has expired")
+  })
+
+  it("hands a playground claim from the URL to the sign-in page for a signed-out visitor", async () => {
+    const html = await renderAt("/login?claim=c1", null)
+    expect(html).toContain("Welcome back")
+    expect(html).toContain("the auto test you just ran is saved to your first monitor")
+
+    const plain = await renderAt("/login", null)
+    expect(plain).not.toContain("the auto test you just ran is saved to your first monitor")
+  })
   it("renders the authenticated app shell when session + teams resolve", async () => {
     const html = await renderAt("/")
     expect(html).toContain("Ferrit")

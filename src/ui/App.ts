@@ -13,6 +13,7 @@ import { AuthPage } from "./components/AuthPage.ts"
 import { CreateMonitorForm } from "./components/CreateMonitorForm.ts"
 import { Card, CardDescription, CardHeader, CardTitle } from "./components/ui/card.ts"
 import { Dashboard, type DashboardMonitor } from "./routes/Dashboard.ts"
+import { DemoPage, demoShopUrl } from "./routes/DemoPage.ts"
 import { MonitorPage } from "./routes/MonitorPage.ts"
 import { NewAutoTestPage } from "./routes/NewAutoTestPage.ts"
 import { SecretsSettings } from "./components/autotest/SecretsSettings.ts"
@@ -122,6 +123,12 @@ const activeTeamIdOf = (
   teams: ReadonlyArray<TeamOption>,
 ): string | undefined => currentTeamId ?? teams[0]?.id
 
+/** The claim token in the URL of /signup or /login, when there is one. */
+const authClaim = (route: AppRoute): { claimToken?: string } =>
+  (route._tag === "Signup" || route._tag === "Login") && route.search.claim !== undefined
+    ? { claimToken: route.search.claim }
+    : {}
+
 export const AppNoDeps = Html.component({
   name: "App",
   // The first route arrives as a prop (`Router.props`), later ones through
@@ -186,7 +193,19 @@ export const AppNoDeps = Html.component({
   head: ({ model }) => [Head.title(`${pageTitle(model.route)} · Ferrit`)],
   view: (h, model) => {
     const sessionResult = h.queries.session
-    const teamsResult = h.queries.teams
+
+    // The playground is public, and sits outside the app shell: visitors see it
+    // before signing up, and signed-in users can still open it.
+    if (model.route._tag === "Demo") {
+      const signedIn = AsyncResult.isSuccess(sessionResult) && sessionResult.value !== null
+      return DemoPage(h, {
+        props: {
+          shopUrl: demoShopUrl(),
+          ...(signedIn ? { signedIn } : {}),
+          ...(model.route.search.kept !== undefined ? { keepProblem: model.route.search.kept } : {}),
+        },
+      })
+    }
 
     // --- session gate ------------------------------------------------------
     if (!AsyncResult.isSuccess(sessionResult)) {
@@ -194,9 +213,15 @@ export const AppNoDeps = Html.component({
     }
     const session = sessionResult.value
     if (session === null) {
-      return AuthPage(h, { props: {} })
+      return AuthPage(h, {
+        props: {
+          ...(model.route._tag === "Signup" ? { initialView: "signup" as const } : {}),
+          ...authClaim(model.route),
+        },
+      })
     }
 
+    const teamsResult = h.queries.teams
     const teams = teamsValue(teamsResult)
     const teamsState = asyncState(teamsResult)
 
@@ -298,6 +323,16 @@ export const AppNoDeps = Html.component({
         content: sx(h.div.key(AppRoute.printPath(route)), null).children(AppRoute.match(route, {
           Overview: (route) => monitorListPage(route),
           Monitors: (route) => monitorListPage(route),
+          Demo: () => [
+            PageHeader(h, { section: "Ferrit", title: "Playground" }),
+            sx(h.p, styles.muted).children(
+              "The playground is available without an account. Open it from ",
+              sx(h.a.attr("href", AppRoute.Demo.href()), styles.secondaryLink).children("/demo"),
+              ".",
+            ),
+          ],
+          Login: () => alreadySignedIn(h),
+          Signup: () => alreadySignedIn(h),
           Monitor: (route) => [
             MonitorPage(h, {
               props: {
@@ -374,6 +409,9 @@ const pageTitle = (route: AppRoute): string =>
   AppRoute.match(route, {
     Overview: () => "Overview",
     Monitors: () => "Monitors",
+    Demo: () => "Playground",
+    Login: () => "Log in",
+    Signup: () => "Create account",
     Monitor: () => "Monitor",
     NewMonitor: () => "New HTTP monitor",
     NewAutoTest: () => "New auto test",
@@ -381,6 +419,16 @@ const pageTitle = (route: AppRoute): string =>
     Settings: () => "Settings",
     NotFound: () => "Page not found",
   })
+
+/** Signed-in visitors who open /login or /signup are sent back into the app. */
+const alreadySignedIn = <M>(h: Html.H<M>) => [
+  PageHeader(h, { section: "Ferrit", title: "You're already signed in" }),
+  sx(h.p, styles.muted).children(
+    "Open ",
+    sx(h.a.attr("href", AppRoute.Overview.href()), styles.secondaryLink).children("your monitors"),
+    " to keep going.",
+  ),
+]
 
 // --- query result helpers --------------------------------------------------
 

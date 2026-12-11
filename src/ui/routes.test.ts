@@ -45,4 +45,20 @@ describe("AppRoute", () => {
     expect(AppRoute.print(AppRoute.Monitors({ search: { q: "shop", status: "up", page: 2 } })))
       .toBe("/monitors?q=shop&status=up&page=2")
   })
+
+  it("carries a playground claim on the sign-up and log-in pages", () => {
+    expect(AppRoute.parse("/login?claim=c1")).toStrictEqual(
+      Option.some(AppRoute.Login({ search: { claim: "c1" } })),
+    )
+    expect(AppRoute.Login({ search: {} })).toStrictEqual(AppRoute.Login())
+    const kept = Option.getOrThrow(AppRoute.parse("/signup?claim=c1"))
+    expect(kept._tag === "Signup" && kept.search).toEqual({ claim: "c1" })
+  })
+
+  it("brings a visitor back to the playground with why their run wasn't kept", () => {
+    expect(AppRoute.Demo()).toStrictEqual(AppRoute.Demo({ search: {} }))
+    expect(AppRoute.print(AppRoute.Demo({ search: { kept: "expired" } }))).toBe("/demo?kept=expired")
+    const bad = Option.getOrThrow(AppRoute.parse("/demo?kept=nonsense"))
+    expect(bad._tag === "Demo" && bad.search.kept).toBeUndefined()
+  })
 })

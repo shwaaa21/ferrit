@@ -27,6 +27,10 @@ export type SettingsTab = typeof SettingsTab.Type
 const tab = <S extends Schema.Literals<ReadonlyArray<string>>>(literals: S, first: S["Type"]) =>
   literals.pipe(Schema.withDecodingDefaultKey(Effect.succeed(first)))
 
+/** Why a playground run couldn't be kept after signing in. `failed` covers anything without a specific reason. */
+export const keepProblem = Schema.Literals(["expired", "claimed", "visitor", "failed"])
+export type KeepProblem = typeof keepProblem.Type
+
 // The monitor list's state lives in the URL, so a link or reload shows the
 // same view. Bad values (`?page=abc`) decode as the default and the Router
 // drops them; defaults are left out of printed URLs.
@@ -42,6 +46,16 @@ const monitorListSearch = {
 export const AppRoute = Route.union({
   Overview: Route.make("/", { search: monitorListSearch }),
   Monitors: Route.make("/monitors", { search: monitorListSearch }),
+  // The public playground: no account needed. `kept` says why a run wasn't kept
+  // after signing in, so the playground can explain and offer another run.
+  Demo: Route.make("/demo", {
+    // A bad value reads as no value.
+    search: { kept: Schema.optional(Schema.UndefinedOr(keepProblem).pipe(Schema.withDecodingDefaultKey(Effect.succeed(undefined)))) },
+  }),
+  // Both auth pages can carry a playground run's claim token, so a visitor
+  // with an account doesn't lose the test they just ran.
+  Login: Route.make("/login", { search: { claim: Schema.optional(Schema.String) } }),
+  Signup: Route.make("/signup", { search: { claim: Schema.optional(Schema.String) } }),
   // Before /monitors/:id, so "new" isn't read as a monitor id.
   NewMonitor: Route.make("/monitors/new"),
   Monitor: Route.make("/monitors/:id", {

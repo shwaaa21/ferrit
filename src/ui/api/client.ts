@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { GuestRunResult } from "../../domain/demo/GuestRun.ts"
 import type { MonitorStatus } from "../lib/monitorsView.ts"
 import type { TeamOption } from "../lib/teams.ts"
 
@@ -54,6 +55,8 @@ export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
   field: Schema.optionalKey(Schema.String),
   /** Line-numbered script problems, when the server rejected an auto test script. */
   issues: Schema.optionalKey(Schema.Array(ApiIssue)),
+  /** Why a playground run couldn't be kept (`expired`, `claimed` or `visitor`), when the server said. */
+  reason: Schema.optionalKey(Schema.String),
 }) {}
 
 export const toMonitorViewItem = (api: ApiMonitor): DashboardMonitorView => {
@@ -71,9 +74,10 @@ const readError = async (res: Response, fallback: string): Promise<ApiError> => 
   let tag: string | undefined
   let field: string | undefined
   let issues: Array<ApiIssue> | undefined
+  let reason: string | undefined
   let message = fallback
   try {
-    const body = (await res.json()) as { tag?: unknown; field?: unknown; message?: unknown; issues?: unknown }
+    const body = (await res.json()) as { tag?: unknown; field?: unknown; message?: unknown; issues?: unknown; reason?: unknown }
     if (Array.isArray(body.issues)) {
       issues = body.issues.filter((i): i is ApiIssue =>
         typeof i === "object" && i !== null && typeof (i as ApiIssue).line === "number" && typeof (i as ApiIssue).message === "string"
@@ -84,6 +88,9 @@ const readError = async (res: Response, fallback: string): Promise<ApiError> => 
     }
     if (typeof body.field === "string") {
       field = body.field
+    }
+    if (typeof body.reason === "string") {
+      reason = body.reason
     }
     if (typeof body.message === "string" && body.message.length > 0) {
       message = body.message
@@ -97,6 +104,7 @@ const readError = async (res: Response, fallback: string): Promise<ApiError> => 
     ...(tag !== undefined ? { tag } : {}),
     ...(field !== undefined ? { field } : {}),
     ...(issues !== undefined ? { issues } : {}),
+    ...(reason !== undefined ? { reason } : {}),
   })
 }
 
@@ -194,6 +202,43 @@ export const mergeCheckSamples = (
   const all = lists.flat()
   all.sort((a, b) => new Date(b.checkedAt).getTime() - new Date(a.checkedAt).getTime())
   return all.slice(0, MAX_DASHBOARD_SAMPLES)
+}
+
+/** What the demo playground gets back after a real run: the verdict and a claim token. */
+export interface DemoRunReply {
+  readonly token: string
+  readonly name: string
+  readonly expiresAt: string
+  readonly result: GuestRunResult
+}
+
+/** Runs the playground script once on the server, in a real browser. */
+export const runDemoTest = async (script: string, fetcher: Fetcher = fetch): Promise<DemoRunReply> => {
+  const body = (await sendJson("POST", "/api/demo/runs", { script }, "Could not run the test", fetcher)) as {
+    token?: unknown
+    name?: unknown
+    expiresAt?: unknown
+    result?: unknown
+  }
+  if (typeof body.token !== "string" || typeof body.name !== "string" || typeof body.expiresAt !== "string") {
+    throw new ApiError({ status: 0, message: "The server sent an unexpected demo reply." })
+  }
+  try {
+    return {
+      token: body.token,
+      name: body.name,
+      expiresAt: body.expiresAt,
+      result: Schema.decodeUnknownSync(GuestRunResult)(body.result),
+    }
+  } catch {
+    throw new ApiError({ status: 0, message: "The server sent an unexpected demo result." })
+  }
+}
+
+/** Keeps a guest run after signing up, turning it into an auto test monitor. */
+export const claimDemoRun = async (token: string, fetcher: Fetcher = fetch): Promise<DashboardMonitorView> => {
+  const body = (await sendJson("POST", "/api/demo/claim", { token }, "Could not keep the test", fetcher)) as ApiMonitor
+  return toMonitorViewItem(body)
 }
 
 export const createMonitor = async (

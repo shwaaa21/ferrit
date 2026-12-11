@@ -8,8 +8,10 @@ import { Icon } from "./icons.ts"
 import { LoginForm } from "./LoginForm.ts"
 import { SignupForm } from "./SignupForm.ts"
 import { StatusBadge } from "./StatusBadge.ts"
+import { ApiError, claimDemoRun } from "../api/client.ts"
 import { authClient } from "../api/auth-client.ts"
 import { Session } from "../api/queries.ts"
+import { AppNavigation, keepProblem, type KeepProblem } from "../routes.ts"
 
 export type AuthView = "login" | "signup"
 
@@ -65,77 +67,177 @@ export const AuthPageMessage = UiSchema.TaggedEnum({
   SelectedView: { view: Schema.Literals(["login", "signup"]) },
   SubmittedLogin: { email: Schema.String, password: Schema.String },
   SubmittedSignup: { name: Schema.String, email: Schema.String, password: Schema.String },
-  SucceededSignIn: {},
+  /** `monitorId` is the auto test a claimed run became; `keepProblem` says why it wasn't kept. */
+  SucceededSignIn: { monitorId: Schema.optionalKey(Schema.String), keepProblem: Schema.optionalKey(keepProblem) },
   FailedSignIn: { message: Schema.String },
-  SucceededSignUp: {},
+  SucceededSignUp: { monitorId: Schema.optionalKey(Schema.String), keepProblem: Schema.optionalKey(keepProblem) },
   FailedSignUp: { message: Schema.String },
+  NavigatedAfterSignup: {},
+  SucceededRefreshSession: {},
 })
 
 export type AuthPageMessage = typeof AuthPageMessage.Type
 
 // --- Commands --------------------------------------------------------------
 
+/** What became of the guest run a visitor is keeping, or `undefined` for none. */
+type KeptRun = { readonly monitorId: string } | { readonly keepProblem: KeepProblem }
+
+const keptRunFields = (kept: KeptRun | undefined) =>
+  kept === undefined ? {} : "monitorId" in kept ? { monitorId: kept.monitorId } : { keepProblem: kept.keepProblem }
+
+/** The server's reason, when it gave one of the known ones; otherwise a general failure. */
+const keepProblemOf = (error: ApiError): KeepProblem =>
+  Schema.is(keepProblem)(error.reason) ? error.reason : "failed"
+
+/** Turns a guest run into an auto test once the visitor has a session. */
+const keepRun = (claimToken: string | undefined): Effect.Effect<KeptRun | undefined, never> =>
+  claimToken === undefined
+    ? Effect.succeed(undefined)
+    : Effect.tryPromise({
+      try: () => claimDemoRun(claimToken),
+      catch: (cause) => cause instanceof ApiError ? cause : new ApiError({ status: 0, message: "Could not keep the test" }),
+    }).pipe(
+      Effect.match({
+        onSuccess: (monitor) => ({ monitorId: monitor.id }) as KeptRun,
+        onFailure: (error) => ({ keepProblem: keepProblemOf(error) }) as KeptRun,
+      }),
+    )
+
 export class SignIn extends Command.Service<SignIn>()("SignIn", {
-  args: { email: Schema.String, password: Schema.String },
+  args: {
+    email: Schema.String,
+    password: Schema.String,
+    /** A guest run to keep once the visitor is signed in. */
+    claimToken: Schema.optionalKey(Schema.String),
+  },
   success: AuthPageMessage,
 }) {
-  static readonly layer = this.toLayer(({ email, password }) =>
-    Effect.tryPromise({
-      try: async () => {
-        const res = await authClient.signIn.email({ email, password })
-        return res.error === null || res.error === undefined
-          ? AuthPageMessage.SucceededSignIn()
-          : AuthPageMessage.FailedSignIn({ message: "Invalid email or password" })
-      },
-      catch: () => AuthPageMessage.FailedSignIn({ message: "Invalid email or password" }),
-    }).pipe(
-      Effect.orElseSucceed(() => AuthPageMessage.FailedSignIn({ message: "Invalid email or password" })),
-      Effect.tap((m) => m._tag === "SucceededSignIn" ? Session.invalidate() : Effect.void),
-    )
+  static readonly layer = this.toLayer(({ email, password, claimToken }) =>
+    Effect.gen(function*() {
+      const signedIn = yield* Effect.tryPromise({
+        try: async () => {
+          const res = await authClient.signIn.email({ email, password })
+          return res.error === null || res.error === undefined
+        },
+        catch: () => false,
+      }).pipe(Effect.orElseSucceed(() => false))
+      if (!signedIn) return AuthPageMessage.FailedSignIn({ message: "Invalid email or password" })
+      return AuthPageMessage.SucceededSignIn(keptRunFields(yield* keepRun(claimToken)))
+    })
   )
 }
 
 export class SignUp extends Command.Service<SignUp>()("SignUp", {
-  args: { name: Schema.String, email: Schema.String, password: Schema.String },
+  args: {
+    name: Schema.String,
+    email: Schema.String,
+    password: Schema.String,
+    /** A guest run to keep once the new account exists. */
+    claimToken: Schema.optionalKey(Schema.String),
+  },
   success: AuthPageMessage,
 }) {
-  static readonly layer = this.toLayer(({ name, email, password }) =>
-    Effect.tryPromise({
-      try: async () => {
-        const res = await authClient.signUp.email({ name, email, password })
-        if (res.error === null || res.error === undefined) {
-          return AuthPageMessage.SucceededSignUp()
-        }
-        return AuthPageMessage.FailedSignUp({ message: res.error.message ?? "Could not create account" })
-      },
-      catch: () => AuthPageMessage.FailedSignUp({ message: "Could not create account" }),
-    }).pipe(
-      Effect.orElseSucceed(() => AuthPageMessage.FailedSignUp({ message: "Could not create account" })),
-      Effect.tap((m) => m._tag === "SucceededSignUp" ? Session.invalidate() : Effect.void),
-    )
+  static readonly layer = this.toLayer(({ name, email, password, claimToken }) =>
+    Effect.gen(function*() {
+      const signedUp = yield* Effect.tryPromise({
+        try: async () => {
+          const res = await authClient.signUp.email({ name, email, password })
+          return res.error === null || res.error === undefined
+            ? { ok: true as const }
+            : { ok: false as const, message: res.error.message ?? "Could not create account" }
+        },
+        catch: () => ({ ok: false as const, message: "Could not create account" }),
+      }).pipe(Effect.orElseSucceed(() => ({ ok: false as const, message: "Could not create account" })))
+      if (!signedUp.ok) return AuthPageMessage.FailedSignUp({ message: signedUp.message })
+      return AuthPageMessage.SucceededSignUp(keptRunFields(yield* keepRun(claimToken)))
+    })
+  )
+}
+
+/** Re-reads the session after signing in or up, once the page is ready to change. */
+export class RefreshSession extends Command.Service<RefreshSession>()("RefreshSession", {
+  success: AuthPageMessage,
+}) {
+  static readonly layer = this.toLayer(() =>
+    Session.invalidate().pipe(Effect.as(AuthPageMessage.SucceededRefreshSession()))
   )
 }
 
 // --- Component -------------------------------------------------------------
 
-export const AuthPageProps = Schema.Struct({})
+/** The claim token a sign-in or sign-up command should keep, when there is one. */
+const claimTokenArgs = (claimToken: string | null): { readonly claimToken?: string } =>
+  claimToken === null ? {} : { claimToken }
+
+type KeptRunFields = { readonly monitorId?: string | undefined; readonly keepProblem?: KeepProblem | undefined }
+
+/**
+ * Where to go once the visitor has a session. Someone keeping a playground run
+ * is taken to the test it became, or back to the playground with the reason it
+ * couldn't be kept (this page is about to disappear, so the reason travels in
+ * the URL). The session is refreshed only after that, so the page isn't
+ * swapped out while it still has work to do.
+ */
+const afterAuth = (
+  claimToken: string | null,
+  kept: KeptRunFields,
+): { readonly goTo: { readonly monitorId: string } | { readonly problem: KeepProblem } | null } =>
+  claimToken === null
+    ? { goTo: null }
+    : {
+      goTo: kept.monitorId === undefined
+        ? { problem: kept.keepProblem ?? "failed" }
+        : { monitorId: kept.monitorId },
+    }
+
+export const AuthPageProps = Schema.Struct({
+  /** Open on the sign-up form (e.g. from the playground's "keep this test" link). */
+  initialView: Schema.optionalKey(Schema.Literals(["login", "signup"])),
+  /** A guest run's single-use token, kept after the visitor signs in or up. */
+  claimToken: Schema.optionalKey(Schema.String),
+})
 
 const AuthPageBase = Html.component({
   name: "AuthPage",
   props: AuthPageProps,
-  model: Schema.Struct({ view: Schema.Literals(["login", "signup"]), error: Schema.NullOr(Schema.String) }),
+  model: Schema.Struct({
+    view: Schema.Literals(["login", "signup"]),
+    error: Schema.NullOr(Schema.String),
+    claimToken: Schema.NullOr(Schema.String),
+  }),
   message: AuthPageMessage,
 }).make({
-  init: () => ({ view: "login" as const, error: null }),
+  init: ($) => ({
+    view: $.props.initialView ?? ("login" as const),
+    error: null,
+    claimToken: $.props.claimToken ?? null,
+  }),
   update: {
     SelectedView: ($, { view }) => $.evolve({ view, error: null }),
     SubmittedLogin: ($, { email, password }) =>
-      $.evolve({ error: null }).run(SignIn.make({ email, password })),
+      $.evolve({ error: null }).run(SignIn.make({ email, password, ...claimTokenArgs($.model.claimToken) })),
     SubmittedSignup: ($, { name, email, password }) =>
-      $.evolve({ error: null }).run(SignUp.make({ name, email, password })),
-    SucceededSignIn: ($) => $.evolve({ error: null }),
+      $.evolve({ error: null }).run(SignUp.make({ name, email, password, ...claimTokenArgs($.model.claimToken) })),
+    SucceededSignIn: ($, kept) => {
+      const { goTo } = afterAuth($.model.claimToken, kept)
+      if (goTo === null) return $.evolve({ error: null }).run(RefreshSession.make())
+      const next = "monitorId" in goTo
+        ? AppNavigation.Monitor.push({ params: { id: goTo.monitorId } })
+        : AppNavigation.Demo.push({ search: { kept: goTo.problem } })
+      return $.run(next.pipe(Command.map(() => AuthPageMessage.NavigatedAfterSignup())))
+    },
     FailedSignIn: ($, { message }) => $.evolve({ error: message }),
-    SucceededSignUp: ($) => $.evolve({ error: null }),
+    SucceededSignUp: ($, kept) => {
+      const { goTo } = afterAuth($.model.claimToken, kept)
+      if (goTo === null) return $.evolve({ error: null }).run(RefreshSession.make())
+      const next = "monitorId" in goTo
+        ? AppNavigation.Monitor.push({ params: { id: goTo.monitorId } })
+        : AppNavigation.Demo.push({ search: { kept: goTo.problem } })
+      return $.run(next.pipe(Command.map(() => AuthPageMessage.NavigatedAfterSignup())))
+    },
+    NavigatedAfterSignup: ($) => $.run(RefreshSession.make()),
+    SucceededRefreshSession: ($) => $.model,
     FailedSignUp: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) => {
@@ -181,7 +283,13 @@ const AuthPageBase = Html.component({
         sx(h.div, styles.authInner).children(
           sx(h.h2, styles.authTitle).children(isLogin ? "Welcome back" : "Create your account"),
           sx(h.p, styles.authSub).children(
-            isLogin ? "Log in to check on your monitors." : "Start monitoring in under a minute. No credit card required.",
+            model.claimToken !== null
+              ? `${isLogin ? "Log in" : "Create an account"} and the auto test you just ran is saved to your first monitor.`
+              : isLogin
+              ? "Log in to check on your monitors."
+              : model.claimToken === null
+              ? "Start monitoring in under a minute. No credit card required."
+              : "Create an account and the auto test you just ran is saved to your first monitor.",
           ),
           isLogin
             ? LoginForm(h, {
@@ -214,4 +322,4 @@ const AuthPageBase = Html.component({
   },
 })
 
-export const AuthPage = Component.provide(AuthPageBase, [SignIn.layer, SignUp.layer, Session.layer])
+export const AuthPage = Component.provide(AuthPageBase, [SignIn.layer, SignUp.layer, RefreshSession.layer, Session.layer])
