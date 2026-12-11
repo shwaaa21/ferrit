@@ -140,4 +140,25 @@ describe("AuthPage", () => {
         .resolve(signIn, AuthPageMessage.SucceededSignIn({}))
       s.expectExact(RefreshSession.make()).resolve(RefreshSession, AuthPageMessage.SucceededRefreshSession())
     }))
+
+  story("opens the overview after an ordinary log-in from /login, so the visitor doesn't land on 'already signed in'", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(AuthPage, { openOverviewAfter: true })
+      const signIn = SignIn.make({ email: credentials.email, password: credentials.password })
+      s.send(AuthPageMessage.SubmittedLogin({ email: credentials.email, password: credentials.password }))
+        .resolve(signIn, AuthPageMessage.SucceededSignIn({}))
+      const toOverview = AppNavigation.Overview.push()
+      s.expectExact(toOverview).resolve(toOverview, "navigated")
+      s.expectExact(RefreshSession.make()).resolve(RefreshSession, AuthPageMessage.SucceededRefreshSession())
+    }))
+
+  story("opens the overview after an ordinary sign-up from /signup", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(AuthPage, { initialView: "signup", openOverviewAfter: true })
+      s.send(AuthPageMessage.SubmittedSignup(credentials))
+        .resolve(SignUp, AuthPageMessage.SucceededSignUp({}))
+      const toOverview = AppNavigation.Overview.push()
+      s.expectExact(toOverview).resolve(toOverview, "navigated")
+      s.expectExact(RefreshSession.make()).resolve(RefreshSession, AuthPageMessage.SucceededRefreshSession())
+    }))
 })

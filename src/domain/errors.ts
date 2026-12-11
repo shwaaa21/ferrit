@@ -40,6 +40,11 @@ export class GuestRunNotClaimable extends Schema.TaggedError<GuestRunNotClaimabl
   message: Schema.String,
 }) {}
 
+/** Every /demo playground slot is running a guest's test; the visitor should try again shortly. */
+export class DemoBusy extends Schema.TaggedError<DemoBusy>()("DemoBusy", {
+  message: Schema.String,
+}) {}
+
 export class CheckError extends Schema.TaggedError<CheckError>()("CheckError", {
   kind: Schema.Literals(["Timeout", "DnsError", "NetworkError", "StatusMismatch"]),
   message: Schema.String,

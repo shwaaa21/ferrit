@@ -187,7 +187,6 @@ const DemoPageBase = Html.component({
   model: Schema.Struct({
     script: Schema.String,
     current: Schema.Number,
-    signedIn: Schema.Boolean,
     run: Schema.NullOr(DemoRunState),
     runError: Schema.NullOr(Schema.String),
     claimError: Schema.NullOr(Schema.String),
@@ -198,15 +197,15 @@ const DemoPageBase = Html.component({
   init: ($) => ({
     script: demoStarterScript($.props.shopUrl),
     current: 0,
-    signedIn: $.props.signedIn === true,
     run: null,
     runError: null,
     claimError: null,
     keepProblem: $.props.keepProblem ?? null,
   }),
   update: {
-    // A new script starts the walkthrough again at the top.
-    UpdatedScript: ($, { value }) => $.evolve({ script: value, current: 0 }),
+    // A new script starts the walkthrough again at the top, and drops the last
+    // run: keeping it would save the old script while the editor shows the new.
+    UpdatedScript: ($, { value }) => $.evolve({ script: value, current: 0, run: null, claimError: null }),
     MovedStep: ($, { delta }) => {
       const parsed = parseAutoTestScript($.model.script)
       const count = parsed.script.steps.reduce((total, step) => total + step.actions.length, 0)
@@ -234,7 +233,9 @@ const DemoPageBase = Html.component({
     )
     const errors = parsed.issues.filter((issue) => issue.severity === "error").length
     const current = clamp(model.current, actions.length)
-      const signedIn = model.signedIn === true
+    // Read from props on every render: App mounts the playground before the
+    // session has loaded, and a copy in the Model would never catch up.
+    const signedIn = h.props.signedIn === true
     const run = model.run
     const result = run?.result
     const running = h.isRunning(RunDemoTest)

@@ -182,20 +182,27 @@ type KeptRunFields = { readonly monitorId?: string | undefined; readonly keepPro
 const afterAuth = (
   claimToken: string | null,
   kept: KeptRunFields,
-): { readonly goTo: { readonly monitorId: string } | { readonly problem: KeepProblem } | null } =>
-  claimToken === null
-    ? { goTo: null }
-    : {
-      goTo: kept.monitorId === undefined
-        ? { problem: kept.keepProblem ?? "failed" }
-        : { monitorId: kept.monitorId },
-    }
+  openOverview: boolean,
+) => {
+  const next = claimToken === null
+    ? openOverview ? AppNavigation.Overview.push() : null
+    : kept.monitorId === undefined
+    ? AppNavigation.Demo.push({ search: { kept: kept.keepProblem ?? "failed" } })
+    : AppNavigation.Monitor.push({ params: { id: kept.monitorId } })
+  return next === null ? null : next.pipe(Command.map(() => AuthPageMessage.NavigatedAfterSignup()))
+}
 
 export const AuthPageProps = Schema.Struct({
   /** Open on the sign-up form (e.g. from the playground's "keep this test" link). */
   initialView: Schema.optionalKey(Schema.Literals(["login", "signup"])),
   /** A guest run's single-use token, kept after the visitor signs in or up. */
   claimToken: Schema.optionalKey(Schema.String),
+  /**
+   * Open the overview after an ordinary sign-in or sign-up. Set on /login and
+   * /signup, which have nothing to show once signed in; elsewhere the visitor
+   * stays on the page they asked for.
+   */
+  openOverviewAfter: Schema.optionalKey(Schema.Boolean),
 })
 
 const AuthPageBase = Html.component({
@@ -220,21 +227,13 @@ const AuthPageBase = Html.component({
     SubmittedSignup: ($, { name, email, password }) =>
       $.evolve({ error: null }).run(SignUp.make({ name, email, password, ...claimTokenArgs($.model.claimToken) })),
     SucceededSignIn: ($, kept) => {
-      const { goTo } = afterAuth($.model.claimToken, kept)
-      if (goTo === null) return $.evolve({ error: null }).run(RefreshSession.make())
-      const next = "monitorId" in goTo
-        ? AppNavigation.Monitor.push({ params: { id: goTo.monitorId } })
-        : AppNavigation.Demo.push({ search: { kept: goTo.problem } })
-      return $.run(next.pipe(Command.map(() => AuthPageMessage.NavigatedAfterSignup())))
+      const next = afterAuth($.model.claimToken, kept, $.props.openOverviewAfter === true)
+      return next === null ? $.evolve({ error: null }).run(RefreshSession.make()) : $.run(next)
     },
     FailedSignIn: ($, { message }) => $.evolve({ error: message }),
     SucceededSignUp: ($, kept) => {
-      const { goTo } = afterAuth($.model.claimToken, kept)
-      if (goTo === null) return $.evolve({ error: null }).run(RefreshSession.make())
-      const next = "monitorId" in goTo
-        ? AppNavigation.Monitor.push({ params: { id: goTo.monitorId } })
-        : AppNavigation.Demo.push({ search: { kept: goTo.problem } })
-      return $.run(next.pipe(Command.map(() => AuthPageMessage.NavigatedAfterSignup())))
+      const next = afterAuth($.model.claimToken, kept, $.props.openOverviewAfter === true)
+      return next === null ? $.evolve({ error: null }).run(RefreshSession.make()) : $.run(next)
     },
     NavigatedAfterSignup: ($) => $.run(RefreshSession.make()),
     SucceededRefreshSession: ($) => $.model,

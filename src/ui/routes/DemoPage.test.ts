@@ -1,8 +1,9 @@
 import { assert, describe, expect, it } from "vitest"
-import { Story } from "@effect/ui/testing"
-import { Effect } from "effect"
+import { Story, TestHost } from "@effect/ui/testing"
+import { Effect, Layer } from "effect"
+import { Router } from "@effect/ui"
 import { renderToString } from "../testing.ts"
-import { AppNavigation } from "../routes.ts"
+import { AppNavigation, AppRoute } from "../routes.ts"
 import { DemoPage, DemoPageMessage, DemoPageNoDeps, KeepDemoRun, RunDemoTest } from "./DemoPage.ts"
 import type { GuestRunResult } from "../../domain/demo/GuestRun.ts"
 
@@ -128,5 +129,37 @@ describe("DemoPage", () => {
         .resolve(keep, DemoPageMessage.FailedKeepRun({ message: "This run belongs to a different browser." }))
       assert.strictEqual(s.model.claimError, "This run belongs to a different browser.")
       assert.strictEqual(s.model.run?.token, "claim-1")
+    }))
+
+  it("offers the in-page Keep button once the session arrives after the page mounted", () =>
+    Effect.runPromise(Effect.gen(function*() {
+      // App mounts the playground before the session query resolves.
+      const root = yield* TestHost.mount(DemoPageNoDeps, { shopUrl })
+      root.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      yield* TestHost.settle
+      expect(root.text()).toContain("Log in to keep it")
+      root.setProps({ shopUrl, signedIn: true })
+      yield* TestHost.settle
+      expect(root.text()).toContain("It becomes an auto test in your first team.")
+      expect(root.text()).not.toContain("Log in to keep it")
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(
+        TestHost.layer(),
+        // Nothing here runs or keeps a test; the layers only satisfy the page's requirements.
+        RunDemoTest.toLayer(() => Effect.never),
+        KeepDemoRun.toLayer(() => Effect.never),
+        Router.memory({ routes: AppRoute, url: "/demo" }),
+      )),
+    )))
+
+  story("drops the last run when the script changes, so Keep can't save a script that wasn't run", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(DemoPageNoDeps, { shopUrl, signedIn: true })
+      s.send(DemoPageMessage.SucceededRun({ token: "claim-1", name: "Find a running shoe", result: passedRun }))
+      assert.strictEqual(s.model.run?.token, "claim-1")
+      s.send(DemoPageMessage.UpdatedScript({ value: 'Go to https://demo.test\nClick "Basket"' }))
+      assert.strictEqual(s.model.run, null)
+      s.send(DemoPageMessage.ClickedKeepRun()).expectNone()
     }))
 })

@@ -324,7 +324,7 @@ export const guestRuns = pgTable(
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
     claimedAt: text("claimed_at"),
-    claimedByUserId: text("claimed_by_user_id").references(() => users.id),
+    claimedByUserId: text("claimed_by_user_id").references(() => users.id, { onDelete: "set null" }),
     monitorId: text("monitor_id").references(() => monitors.id, { onDelete: "set null" }),
   },
   (t) => [

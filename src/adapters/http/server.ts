@@ -40,6 +40,7 @@ import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryL
 import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
 import { DrizzleGuestRunRepositoryLayer } from "../persistence/drizzle/DrizzleGuestRunRepository.ts"
 import { DemoRunService } from "../../application/demo/DemoRunService.ts"
+import { demoCookieHeader, readDemoVisitor } from "./demoCookie.ts"
 import { AlertService } from "../../application/AlertService.ts"
 import { EmailService } from "../../application/EmailService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
@@ -297,23 +298,6 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(body === undefined ? "" : JSON.stringify(body))
 }
 
-/** The `ferrit_demo` visitor cookie: names the browser a guest run belongs to. */
-const DEMO_COOKIE = "ferrit_demo"
-const DEMO_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
-
-const cookieValue = (req: IncomingMessage, name: string): string | undefined => {
-  const header = req.headers["cookie"]
-  if (typeof header !== "string" || header.length === 0) return undefined
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=")
-    if (key === name) return decodeURIComponent(rest.join("="))
-  }
-  return undefined
-}
-
-const demoCookie = (value: string): string =>
-  `${DEMO_COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DEMO_COOKIE_MAX_AGE_SECONDS}`
-
 const readJsonBody = (req: IncomingMessage): Promise<Record<string, unknown> | undefined> =>
   readBodyBytes(req).then((raw) => {
     const text = raw.toString("utf8")
@@ -430,7 +414,8 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
       if (typeof demoBody === "object" && demoBody !== null && "__invalidJson" in demoBody) {
         return { status: 400, payload: { tag: "ValidationError", message: "Invalid JSON body" } }
       }
-      const visitor = cookieValue(req, DEMO_COOKIE)
+      // A missing, blank or malformed cookie gets a fresh visitor id (and cookie).
+      const visitor = readDemoVisitor(req.headers["cookie"])
       const visitorId = visitor ?? crypto.randomUUID()
       const demo = yield* DemoRunService
       const view = yield* demo.createRun({ script: String(demoBody?.["script"] ?? ""), visitorId })
@@ -442,7 +427,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           expiresAt: DateTime.formatIso(view.expiresAt),
           result: view.result,
         },
-        ...(visitor === undefined ? { headers: { "set-cookie": demoCookie(visitorId) } } : {}),
+        ...(visitor === undefined ? { headers: { "set-cookie": demoCookieHeader(visitorId) } } : {}),
       }
     }
 
@@ -456,7 +441,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
     // Keeping a guest run after sign-up. The cookie must match the one the run
     // was made with, and the run must still be unclaimed and unexpired.
     if (method === "POST" && url.pathname === "/api/demo/claim") {
-      const visitorId = cookieValue(req, DEMO_COOKIE)
+      const visitorId = readDemoVisitor(req.headers["cookie"])
       if (visitorId === undefined) {
         return yield* new GuestRunNotClaimable({
           reason: "visitor",
@@ -822,7 +807,7 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
             res,
             result.status,
             "payload" in result ? result.payload : undefined,
-            "headers" in result ? (result.headers as Record<string, string | Array<string>>) : {},
+            "headers" in result ? result.headers : {},
           )
         }
       },

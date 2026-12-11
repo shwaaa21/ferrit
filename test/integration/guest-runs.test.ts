@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { DateTime, Effect, Layer, Option } from "effect"
+import { eq } from "drizzle-orm"
 import { GuestRun, newGuestRun } from "../../src/domain/demo/GuestRun.ts"
 import { GuestRunRepository } from "../../src/application/demo/GuestRunRepository.ts"
 import { Db } from "../../src/adapters/persistence/drizzle/Db.ts"
@@ -156,5 +157,28 @@ describe("Drizzle guest_runs repository", () => {
     }))
     expect(removed).toBeGreaterThanOrEqual(1)
     expect(Option.isSome(stillThere)).toBe(true)
+  })
+
+  it("lets a user who claimed a run be deleted, keeping the run without them", async () => {
+    const suffix = `delete-user-${Date.now().toString(36)}`
+    const userId = `u-gr-gone-${suffix}`
+    const stored = await run(Effect.gen(function*() {
+      const db = yield* Db
+      const runs = yield* GuestRunRepository
+      yield* attempt("guest run user", () =>
+        db.insert(users).values({ id: userId, name: "gone", email: `${userId}@example.test`, emailVerified: false, image: null, createdAt: new Date(), updatedAt: new Date() }))
+      yield* runs.create(guestRun(suffix))
+      yield* runs.claim({
+        claimToken: `token-${suffix}`,
+        visitorId: `visitor-${suffix}`,
+        userId,
+        now: at("2026-12-11T10:10:00.000Z"),
+      })
+      yield* attempt("delete user", () => db.delete(users).where(eq(users.id, userId)))
+      return yield* runs.findByClaimToken(`token-${suffix}`)
+    }))
+    const after = Option.getOrThrow(stored)
+    expect(after.claimedByUserId).toBeUndefined()
+    expect(after.claimedAt).toBeDefined()
   })
 })

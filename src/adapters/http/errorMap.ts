@@ -51,6 +51,11 @@ export const toHttpError = (error: unknown): HttpError => {
         },
       }
     }
+    case "DemoBusy":
+      return {
+        status: 503,
+        body: { tag: error._tag, message: typeof error["message"] === "string" ? error["message"] : "The demo is busy. Try again in a minute." },
+      }
     case "RunnerError":
       // Ferrit's own runner failed (not the monitored site); the message is ours, not a cause.
       return {

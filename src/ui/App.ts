@@ -222,6 +222,8 @@ export const AppNoDeps = Html.component({
       return AuthPage(h, {
         props: {
           ...(model.route._tag === "Signup" ? { initialView: "signup" as const } : {}),
+          // /login and /signup have nothing to show once signed in.
+          ...(model.route._tag === "Signup" || model.route._tag === "Login" ? { openOverviewAfter: true } : {}),
           ...authClaim(model.route),
         },
       })

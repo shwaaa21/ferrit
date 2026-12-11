@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DateTime, Effect, Layer, Option } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Option } from "effect"
 import { Team } from "../../domain/Team.ts"
 import { TeamMember } from "../../domain/TeamMember.ts"
 import { Clock } from "../Clock.ts"
@@ -13,16 +13,25 @@ import { TeamServiceLive } from "../TeamService.ts"
 import { GuestRunNotClaimable } from "../../domain/errors.ts"
 import { newGuestRun } from "../../domain/demo/GuestRun.ts"
 import { GuestRunRepository } from "./GuestRunRepository.ts"
-import { DemoRunService } from "./DemoRunService.ts"
+import {
+  DEMO_ACTION_TIMEOUT_MS,
+  DEMO_NAVIGATION_TIMEOUT_MS,
+  DEMO_RUN_TIMEOUT_MS,
+  DemoRunService,
+} from "./DemoRunService.ts"
 import { makeFakeBrowserRunner, passedResult, failedResult } from "../../../test/test-layers/FakeBrowserRunner.ts"
 
 const now = DateTime.makeUnsafe(new Date("2026-12-11T10:00:00.000Z"))
 const at = (iso: string): DateTime.Utc => DateTime.makeUnsafe(new Date(iso))
 const script = '# Find a running shoe\nGo to https://shop.example.com\nClick "Search"'
 
-const makeLayer = (runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed, 1200)))) => {
+const makeLayer = (
+  runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed, 1200))),
+  options: Parameters<typeof DemoRunService.layer>[0] = {},
+  monitorRepository: Layer.Layer<MonitorRepository> = MonitorRepository.layerInMemory,
+) => {
   const deps = Layer.mergeAll(
-    MonitorRepository.layerInMemory,
+    monitorRepository,
     TeamRepository.layerInMemory,
     TeamMemberRepository.layerInMemory,
     GuestRunRepository.layerInMemory,
@@ -32,7 +41,7 @@ const makeLayer = (runner = makeFakeBrowserRunner((parsed) => Effect.succeed(pas
   )
   const provided = Layer.mergeAll(TeamServiceLive, PolicyService.layer).pipe(Layer.provideMerge(deps))
   const monitorService = MonitorService.layer.pipe(Layer.provideMerge(provided))
-  return DemoRunService.layer().pipe(Layer.provideMerge(monitorService))
+  return DemoRunService.layer(options).pipe(Layer.provideMerge(monitorService))
 }
 
 const seedTeam = (teamId: string, userId: string) =>
@@ -101,6 +110,58 @@ describe("DemoRunService.createRun", () => {
     expect(result.view.expiresAt).toEqual(at("2026-12-11T10:30:00.000Z"))
     expect(Option.isSome(result.stored)).toBe(true)
     expect(result.stored.pipe(Option.getOrThrow).visitorId).toBe("visitor-1")
+  })
+
+  it("runs a guest script with tighter limits than a saved monitor", async () => {
+    const runner = makeFakeBrowserRunner((parsed) => Effect.succeed(passedResult(parsed)))
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const demo = yield* DemoRunService
+        return yield* demo.createRun({ script, visitorId: "visitor-1" })
+      }).pipe(Effect.provide(makeLayer(runner))),
+    )
+    const options = runner.calls[0]?.options
+    expect(options?.runTimeoutMs).toBe(DEMO_RUN_TIMEOUT_MS)
+    expect(options?.actionTimeoutMs).toBe(DEMO_ACTION_TIMEOUT_MS)
+    expect(options?.navigationTimeoutMs).toBe(DEMO_NAVIGATION_TIMEOUT_MS)
+    expect(options?.blockPrivateNetwork).toBe(true)
+  })
+
+  it("turns visitors away with DemoBusy while every demo slot is in use, instead of queueing them", async () => {
+    const { busy, firstStatus } = await Effect.runPromise(
+      Effect.gen(function*() {
+        const started = yield* Deferred.make<void>()
+        const finish = yield* Deferred.make<void>()
+        const runner = makeFakeBrowserRunner((parsed) =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(finish)),
+            Effect.as(passedResult(parsed)),
+          )
+        )
+        return yield* Effect.gen(function*() {
+          const demo = yield* DemoRunService
+          const first = yield* Effect.forkChild(demo.createRun({ script, visitorId: "visitor-1" }))
+          yield* Deferred.await(started)
+          const busy = yield* demo.createRun({ script, visitorId: "visitor-2" }).pipe(Effect.flip)
+          yield* Deferred.succeed(finish, undefined)
+          const firstView = yield* Fiber.join(first)
+          return { busy, firstStatus: firstView.result.status }
+        }).pipe(Effect.provide(makeLayer(runner, { maxConcurrentRuns: 1 })))
+      }),
+    )
+    expect(busy._tag).toBe("DemoBusy")
+    expect(firstStatus).toBe("passed")
+  })
+
+  it("fails with RunnerError when a run outlives the demo's time limit", async () => {
+    const runner = makeFakeBrowserRunner(() => Effect.never)
+    const error = await Effect.runPromise(
+      Effect.gen(function*() {
+        const demo = yield* DemoRunService
+        return yield* demo.createRun({ script, visitorId: "visitor-1" }).pipe(Effect.flip)
+      }).pipe(Effect.provide(makeLayer(runner, { hardTimeoutMs: 10 }))),
+    )
+    expect(error._tag).toBe("RunnerError")
   })
 
   it("rejects a script with a parse error before opening a browser", async () => {
@@ -229,6 +290,36 @@ describe("DemoRunService.claim", () => {
       }).pipe(Effect.provide(Layer_)),
     )
     expect(error._tag).toBe("NotAuthorized")
+    expect(claimedAt).toBeUndefined()
+  })
+
+  it("releases the claim when the request is interrupted before the monitor exists", async () => {
+    // A monitor store that hangs on create, so the claim is interrupted mid-way.
+    const creating = Deferred.makeUnsafe<void>()
+    const hangingCreate = Layer.effect(
+      MonitorRepository,
+      Effect.gen(function*() {
+        const inner = yield* MonitorRepository
+        return MonitorRepository.of({
+          ...inner,
+          create: () => Deferred.succeed(creating, undefined).pipe(Effect.andThen(Effect.never)),
+        })
+      }),
+    ).pipe(Layer.provide(MonitorRepository.layerInMemory))
+    const claimedAt = await Effect.runPromise(
+      Effect.gen(function*() {
+        yield* seedTeam("team-1", "user-1")
+        yield* seedRun()
+        const runs = yield* GuestRunRepository
+        const fiber = yield* Effect.forkChild(claim({ userId: "user-1", teamId: "team-1" }))
+        yield* Deferred.await(creating)
+        const claimedMidway = (yield* runs.findByClaimToken("claim-1")).pipe(Option.getOrThrow).claimedAt
+        expect(claimedMidway).toBeDefined()
+        yield* Fiber.interrupt(fiber)
+        const stored = yield* runs.findByClaimToken("claim-1")
+        return stored.pipe(Option.getOrThrow).claimedAt
+      }).pipe(Effect.provide(makeLayer(undefined, {}, hangingCreate))),
+    )
     expect(claimedAt).toBeUndefined()
   })
 
