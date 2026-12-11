@@ -18,6 +18,7 @@
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, Run now; hourly retention (30-day checks) | Production scheduler (the tick runs in the API process) |
 | M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
 | M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
+| Demo playground | ✅ | Public `/demo`: script editor, plain-English read-back step by step, static demo shop served same-origin; no server-side runs, "Run it for real" leads to sign-up (ADR-021); `/login` and `/signup` routes | Keep the visitor's script through sign-up so their first auto test starts from it |
 | M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
@@ -51,6 +52,7 @@ monitor page and alert wiring (with J4 and J9); every auto test slice, J1–J9
 
 ### Known gaps and tech debt
 
+- The demo playground's "Create an account to run it" loses the visitor's script: they're told to copy it first. Carrying it into a new auto test after sign-up (for example in session storage) is a follow-up.
 - AI jobs (Describe it, fix, tidy) and recordings live in the API's memory: a restart loses them, and they don't work across several API servers (J5b).
 - Run now waits by polling the queue every half second, up to 6 minutes; fine at this scale, but a notification (Postgres `LISTEN/NOTIFY`) would be quicker and lighter.
 - The scheduler tick runs in the API process; with more than one API server, ticks overlap (monitors are claimed, so nothing runs twice, but it's wasted work). A single scheduler (a cron service, or a leader lock) is needed before scaling out.

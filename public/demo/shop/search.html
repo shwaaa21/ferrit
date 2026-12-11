@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search · Ferrit Shop</title>
+  <link rel="stylesheet" href="./shop.css">
+</head>
+<body>
+  <div class="shop">
+    <header>
+      <a class="brand" href="./index.html">Ferrit Shop</a>
+      <nav>
+        <a href="./basket.html">Basket <span class="count">0</span></a>
+        <a href="./login.html">Sign in</a>
+      </nav>
+    </header>
+    <main>
+      <h1 id="heading">Results</h1>
+      <ul class="results" id="results"></ul>
+    </main>
+  </div>
+  <script>
+    const q = new URLSearchParams(location.search).get("q") || "running shoe"
+    document.getElementById("heading").textContent = '2 results for "' + q + '"'
+    const products = [
+      { href: "./product-1.html", name: "Running shoe" },
+      { href: "./product-2.html", name: "Running shoe pro" },
+    ]
+    document.getElementById("results").innerHTML = products.map((p) =>
+      '<li><a href="' + p.href + '">' + p.name + '</a><a href="' + p.href + '">Read more</a></li>'
+    ).join("")
+  </script>
+</body>
+</html>

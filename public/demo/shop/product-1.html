@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Running shoe · Ferrit Shop</title>
+  <link rel="stylesheet" href="./shop.css">
+</head>
+<body>
+  <div class="shop">
+    <header>
+      <a class="brand" href="./index.html">Ferrit Shop</a>
+      <nav>
+        <a href="./basket.html">Basket <span class="count" data-testid="count">0</span></a>
+        <a href="./login.html">Sign in</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Running shoe</h1>
+      <p>Light, grippy and ready for the long run.</p>
+      <form id="add-form">
+        <label for="size">Size
+          <select id="size" name="size">
+            <option value="">Choose a size</option>
+            <option value="uk7">UK 7</option>
+            <option value="uk8">UK 8</option>
+            <option value="uk9">UK 9</option>
+          </select>
+        </label>
+        <button type="submit" id="add" disabled>Add to basket</button>
+      </form>
+      <p id="added" class="notice hidden" role="status">Added to basket</p>
+    </main>
+  </div>
+  <script>
+    const size = document.getElementById("size")
+    const add = document.getElementById("add")
+    size.addEventListener("change", () => { add.disabled = size.value === "" })
+    document.getElementById("add-form").addEventListener("submit", (event) => {
+      event.preventDefault()
+      document.querySelectorAll('[data-testid="count"]').forEach((el) => { el.textContent = "1" })
+      document.getElementById("added").classList.remove("hidden")
+    })
+  </script>
+</body>
+</html>

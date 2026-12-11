@@ -63,4 +63,10 @@ describe("AuthPage", () => {
     const html = await renderToString(AuthPage, {})
     expect(html).toContain("No account yet?")
   })
+
+  it("opens on the sign-up form when asked, as /signup does", async () => {
+    const html = await renderToString(AuthPage, { initialView: "signup" })
+    expect(html).toContain("Create your account")
+    expect(html).not.toContain("Welcome back")
+  })
 })
