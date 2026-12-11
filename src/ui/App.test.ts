@@ -8,9 +8,10 @@ import { AppNoDeps, SignOut } from "./App.ts"
 import { LoadSidebarCollapsed, SaveSidebarCollapsed } from "./components/AppShell.ts"
 import { Monitors, Session, TeamChecks, Teams } from "./api/queries.ts"
 
-const TestLayers = Layer.mergeAll(
+const testLayersWith = (teams: Layer.Layer<Teams>) =>
+  Layer.mergeAll(
   Session.toLayer(() => Effect.succeed({ userName: "Ada", userEmail: "ada@example.com" })),
-  Teams.toLayer(() => Effect.succeed([{ id: "t1", name: "Alpha" }])),
+  teams,
   Monitors.toLayer(() =>
     Effect.succeed([
       { id: "m1", teamId: "t1", kind: "http" as const, name: "Alpha site", url: "https://alpha.example.com", status: "up" as const },
@@ -20,7 +21,9 @@ const TestLayers = Layer.mergeAll(
   TeamChecks.toLayer(() => Effect.succeed([])),
   SignOut.layer,
   Layer.mergeAll(LoadSidebarCollapsed.layer, SaveSidebarCollapsed.layer).pipe(Layer.provide(KeyValueStore.layerMemory)),
-)
+  )
+
+const TestLayers = testLayersWith(Teams.toLayer(() => Effect.succeed([{ id: "t1", name: "Alpha" }])))
 
 // Renders the app as it ships, at a URL, with an in-memory Router.
 const renderAt = async (url: string, session: { userName: string; userEmail: string } | null = { userName: "Ada", userEmail: "ada@example.com" }): Promise<string> => {
@@ -33,6 +36,25 @@ const renderAt = async (url: string, session: { userName: string; userEmail: str
 }
 
 describe("App", () => {
+  it("doesn't ask for teams while signed out, so a sign-in doesn't inherit an old 401", async () => {
+    let teamLoads = 0
+    const counting = testLayersWith(Teams.toLayer(() => Effect.sync(() => {
+      teamLoads++
+      return [{ id: "t1", name: "Alpha" }]
+    })))
+    const render = (session: { userName: string; userEmail: string } | null) =>
+      Effect.runPromise(
+        HtmlServer.renderToHtml(AppNoDeps, Router.props(AppRoute)).pipe(
+          Effect.provide(Layer.mergeAll(counting, Session.toLayer(() => Effect.succeed(session)), Router.memory({ routes: AppRoute, url: "/login" }))),
+        ),
+      )
+
+    await render(null)
+    expect(teamLoads).toBe(0)
+
+    await render({ userName: "Ada", userEmail: "ada@example.com" })
+    expect(teamLoads).toBeGreaterThan(0)
+  })
   it("explains on the playground why a run wasn't kept", async () => {
     const html = await renderAt("/demo?kept=expired")
     expect(html).toContain("That run has expired")

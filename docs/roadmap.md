@@ -18,7 +18,7 @@
 | M3 Checker | ✅ | `CheckerService.tick`, `HttpChecker` (timeout, retry, SSRF guard), Drizzle check results, dev ticker, Run now; hourly retention (30-day checks) | Production scheduler (the tick runs in the API process) |
 | M4 Email alerts | 🟡 | `AlertPolicy` (2 failures, 30-min cooldown), `AlertService` evaluated after every check, Drizzle alert repositories, `GET/PUT /api/monitors/:id/alerts` + history API, recipients editor on the monitor's Settings tab; auto test alerts carry the AI triage verdict and fix | No email provider: alerts go to the log (`EmailService.layerConsole`); alert history not shown in the UI (`AlertHistoryRow` unused) |
 | M5 Dashboard polish | 🟡 | Admin-style shell, URL routing, list search/filters/paging, uptime %, p50/p95, sparkline; monitor page with Overview / Runs / Script / Settings tabs; empty and loading states; modern-web review (contrast, forced colours, reduced motion, focus) | Uptime over 7/30 days and a latency chart on the monitor page; a full accessibility audit |
-| Demo trial | 🟡 | `/demo` playground (script editor, plain-English read-back, fixture shop); guest runs on the real runner behind a visitor cookie; single-use 30-minute claim token; signing up or logging in claims the run into the first team (ADR-021) | Rate limits and expired-row cleanup for guest runs; the keep flow hasn't been walked end to end against a real worker |
+| Demo trial | 🟡 | `/demo` playground (script editor, plain-English read-back, fixture shop); guest runs on the real runner behind a visitor cookie; single-use 30-minute claim token; signing up or logging in claims the run into the first team (ADR-021) | Rate limits and expired-row cleanup for guest runs |
 | M6 Deployment | ⬜ | `Db.ts` TLS handling for managed Postgres; worker image (`docker/worker.Dockerfile`) and setup guide (`docs/browser-worker.md`) | Alchemy stacks (provider-neutral, see M6), CI, email provider, header encryption, rate limits, logs/metrics, e2e |
 
 ### Next steps, in order
@@ -90,7 +90,7 @@ A public playground that shows the real runner, then keeps the result on sign-up
 | Slice | State | Scope |
 | --- | --- | --- |
 | D1 Playground | ✅ | Public `/demo`: live script editor, parser read-back step by step, fixture shop served same-origin; signed-in visitors get a way back into the app |
-| D2 Guest run + claim | 🟡 | `guest_runs` table; `DemoRunService` runs the script once on the real `BrowserRunner` and binds it to a `ferrit_demo` visitor cookie; single-use 30-minute claim token; `/api/demo/runs` (public) and `/api/demo/claim` (authenticated, atomic, releases on failure); signing up **or logging in** claims the run and lands on the new monitor; if it can't be kept the visitor returns to `/demo?kept=…` with the reason | Not walked end to end against a real worker |
+| D2 Guest run + claim | 🟡 | `guest_runs` table; `DemoRunService` runs the script once on the real `BrowserRunner` and binds it to a `ferrit_demo` visitor cookie; single-use 30-minute claim token; `/api/demo/runs` (public) and `/api/demo/claim` (authenticated, atomic, releases on failure); signing up **or logging in** claims the run and lands on the new monitor; if it can't be kept the visitor returns to `/demo?kept=…` with the reason; walked end to end in a real browser on 2026-12-11 | — |
 | D3 Abuse guards | ⬜ | Rate limit guest runs per IP and per visitor, cap concurrent demo jobs, delete expired rows on a schedule |
 
 ---

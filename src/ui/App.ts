@@ -141,7 +141,13 @@ export const AppNoDeps = Html.component({
   message: AppMessage,
   queries: {
     session: { query: Session, args: () => ({}) },
-    teams: { query: Teams, args: () => ({}) },
+    // Teams need a session. Asking while signed out only earns a 401, and
+    // that failure would still be on screen after the visitor signs in.
+    teams: {
+      query: Teams,
+      args: ({ queries }) =>
+        AsyncResult.isSuccess(queries.session) && queries.session.value !== null ? {} : undefined,
+    },
     monitors: {
       query: Monitors,
       args: ({ model, queries }) => {
