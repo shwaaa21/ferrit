@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { DateTime, Effect, Layer, Option } from "effect"
 import { GuestRun, newGuestRun } from "../../src/domain/demo/GuestRun.ts"
 import { GuestRunRepository } from "../../src/application/demo/GuestRunRepository.ts"
 import { Db } from "../../src/adapters/persistence/drizzle/Db.ts"
 import { DrizzleGuestRunRepositoryLayer } from "../../src/adapters/persistence/drizzle/DrizzleGuestRunRepository.ts"
+import { attempt } from "../../src/adapters/persistence/drizzle/effect.ts"
+import { users } from "../../src/adapters/persistence/drizzle/schema.ts"
 import { loadTestEnv, requireTestEnv } from "./env.ts"
 
 loadTestEnv()
@@ -19,6 +21,21 @@ const run = <A, E>(program: Effect.Effect<A, E, Deps>): Promise<A> =>
   Effect.runPromise(Effect.scoped(Effect.provide(program, TestLive)) as Effect.Effect<A, E>)
 
 const at = (iso: string): DateTime.Utc => DateTime.makeUnsafe(new Date(iso))
+// A claim records who claimed the run, and that must be a real user row.
+const runId = Date.now().toString(36)
+const USER_1 = `u-gr-one-${runId}`
+const USER_2 = `u-gr-two-${runId}`
+
+beforeAll(async () => {
+  await run(Effect.gen(function*() {
+    const db = yield* Db
+    for (const [id, name] of [[USER_1, "one"], [USER_2, "two"]] as const) {
+      yield* attempt("guest run user", () =>
+        db.insert(users).values({ id, name, email: `${id}@example.test`, emailVerified: false, image: null, createdAt: new Date(), updatedAt: new Date() }))
+    }
+  }))
+})
+
 const createdAt = at("2026-12-11T10:00:00.000Z")
 const expiresAt = at("2026-12-11T10:30:00.000Z")
 
@@ -71,25 +88,25 @@ describe("Drizzle guest_runs repository", () => {
       const wrongVisitor = yield* runs.claim({
         claimToken: `token-${suffix}`,
         visitorId: "someone-else",
-        userId: "user-1",
+        userId: USER_1,
         now: at("2026-12-11T10:10:00.000Z"),
       })
       const first = yield* runs.claim({
         claimToken: `token-${suffix}`,
         visitorId: `visitor-${suffix}`,
-        userId: "user-1",
+        userId: USER_1,
         now: at("2026-12-11T10:10:00.000Z"),
       })
       const second = yield* runs.claim({
         claimToken: `token-${suffix}`,
         visitorId: `visitor-${suffix}`,
-        userId: "user-2",
+        userId: USER_2,
         now: at("2026-12-11T10:11:00.000Z"),
       })
       return { wrongVisitor, first, second }
     }))
     expect(Option.isNone(wrongVisitor)).toBe(true)
-    expect(Option.getOrThrow(first).claimedByUserId).toBe("user-1")
+    expect(Option.getOrThrow(first).claimedByUserId).toBe(USER_1)
     expect(Option.isNone(second)).toBe(true)
   })
 
@@ -101,7 +118,7 @@ describe("Drizzle guest_runs repository", () => {
       const claimed = yield* runs.claim({
         claimToken: `token-${suffix}`,
         visitorId: `visitor-${suffix}`,
-        userId: "user-1",
+        userId: USER_1,
         now: at("2026-12-11T10:10:00.000Z"),
       })
       yield* runs.release(Option.getOrThrow(claimed).id)
@@ -109,7 +126,7 @@ describe("Drizzle guest_runs repository", () => {
       const expired = yield* runs.claim({
         claimToken: `token-${suffix}`,
         visitorId: `visitor-${suffix}`,
-        userId: "user-1",
+        userId: USER_1,
         now: at("2026-12-11T10:31:00.000Z"),
       })
       return { expired, released: afterRelease }
