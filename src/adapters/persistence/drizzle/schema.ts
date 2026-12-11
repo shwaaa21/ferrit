@@ -141,17 +141,48 @@ export const checkResults = pgTable(
   (t) => [index("idx_check_results_monitor_id").on(t.monitorId, t.checkedAt)],
 )
 
-export const alertChannels = pgTable(
-  "alert_channels",
+// Delivery groups: a team's named lists of where alerts go (ADR-022). A
+// monitor alerts every group it uses. Destinations are typed; only "email" today.
+export const deliveryGroups = pgTable(
+  "delivery_groups",
   {
     id: text("id").primaryKey(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    addToNewMonitors: boolean("add_to_new_monitors").notNull().default(false),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_delivery_groups_team_name").on(t.teamId, t.name)],
+)
+
+export const deliveryGroupDestinations = pgTable(
+  "delivery_group_destinations",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => deliveryGroups.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    address: text("address").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_delivery_group_destinations").on(t.groupId, t.kind, t.address)],
+)
+
+export const monitorDeliveryGroups = pgTable(
+  "monitor_delivery_groups",
+  {
     monitorId: text("monitor_id")
       .notNull()
       .references(() => monitors.id, { onDelete: "cascade" }),
-    email: text("email").notNull(),
-    createdAt: text("created_at").notNull(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => deliveryGroups.id, { onDelete: "cascade" }),
   },
-  (t) => [index("idx_alert_channels_monitor").on(t.monitorId, t.email)],
+  (t) => [primaryKey({ columns: [t.monitorId, t.groupId] }), index("idx_monitor_delivery_groups_group").on(t.groupId)],
 )
 
 export const alertNotifications = pgTable(

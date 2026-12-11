@@ -1,38 +1,13 @@
 import { and, desc, eq } from "drizzle-orm"
 import { Effect, Layer, Option } from "effect"
-import { AlertChannelRepository } from "../../../application/AlertChannelRepository.ts"
 import { AlertNotificationRepository } from "../../../application/AlertNotificationRepository.ts"
-import { AlertChannel } from "../../../domain/AlertChannel.ts"
 import { AlertNotification, type AlertKind, type AlertStatus } from "../../../domain/AlertNotification.ts"
 import { Db } from "./Db.ts"
 import { attempt } from "./effect.ts"
 import { fromIso, toIso } from "./rows.ts"
-import { alertChannels, alertNotifications } from "./schema.ts"
+import { alertNotifications } from "./schema.ts"
 
-// Alert recipients and the record of every alert sent (M4), in Postgres.
-
-export const DrizzleAlertChannelRepositoryLayer = Layer.effect(
-  AlertChannelRepository,
-  Effect.gen(function*() {
-    const db = yield* Db
-    const toChannel = (row: typeof alertChannels.$inferSelect) =>
-      new AlertChannel({ id: row.id, monitorId: row.monitorId, email: row.email, createdAt: fromIso(row.createdAt) })
-    return AlertChannelRepository.of({
-      listByMonitorId: (monitorId) =>
-        attempt("AlertChannelRepository.list", () => db.select().from(alertChannels).where(eq(alertChannels.monitorId, monitorId)).orderBy(alertChannels.email)).pipe(
-          Effect.map((rows) => rows.map(toChannel)),
-        ),
-      replaceAll: (monitorId, channels) =>
-        attempt("AlertChannelRepository.replaceAll", () =>
-          db.transaction(async (tx) => {
-            await tx.delete(alertChannels).where(eq(alertChannels.monitorId, monitorId))
-            if (channels.length > 0) {
-              await tx.insert(alertChannels).values(channels.map((c) => ({ id: c.id, monitorId, email: c.email, createdAt: toIso(c.createdAt) })))
-            }
-          })).pipe(Effect.as(channels)),
-    })
-  }),
-)
+// The record of every alert sent (M4), in Postgres. Recipients come from delivery groups.
 
 export const DrizzleAlertNotificationRepositoryLayer = Layer.effect(
   AlertNotificationRepository,

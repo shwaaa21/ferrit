@@ -1,3 +1,6 @@
+import { DeliveryGroupService } from "../../application/DeliveryGroupService.ts"
+import type { DeliveryGroup } from "../../domain/DeliveryGroup.ts"
+import { DrizzleDeliveryGroupRepositoryLayer } from "../persistence/drizzle/DrizzleDeliveryGroupRepository.ts"
 import { emailLayer, emailOptionsFromEnv, type EmailOptions } from "../email/emailOptions.ts"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { hostname } from "node:os"
@@ -37,7 +40,7 @@ import { TeamAiService } from "../../application/ai/TeamAiService.ts"
 import { AiJobService } from "../../application/ai/AiJobService.ts"
 import { anthropicAdapter } from "../ai/AnthropicLanguageModel.ts"
 import { DrizzleAiSettingsStore } from "../persistence/drizzle/DrizzleAiSettingsStore.ts"
-import { DrizzleAlertChannelRepositoryLayer, DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
+import { DrizzleAlertNotificationRepositoryLayer } from "../persistence/drizzle/DrizzleAlertRepositories.ts"
 import { DrizzleScriptVersionRepositoryLayer, DrizzleTriageRepositoryLayer } from "../persistence/drizzle/DrizzleScriptHistory.ts"
 import { AlertService } from "../../application/AlertService.ts"
 import { AutoTestTriage } from "../../application/ai/AutoTestTriage.ts"
@@ -71,7 +74,7 @@ const ReposLive = Layer.mergeAll(
   DrizzleTeamMemberRepositoryLayer,
   DrizzleMonitorRepositoryLayer,
   DrizzleCheckRepositoryLayer,
-  DrizzleAlertChannelRepositoryLayer,
+  DrizzleDeliveryGroupRepositoryLayer,
   DrizzleAlertNotificationRepositoryLayer,
   DrizzleScriptVersionRepositoryLayer,
   DrizzleTriageRepositoryLayer,
@@ -168,7 +171,7 @@ export const CoreServicesLive = (databaseUrl: string, options: ServiceOptions) =
   const allowPrivateNetwork = autoTests?.allowPrivateNetwork === true
   // Each layer below sees the ones before it: policy → monitors and AI →
   // triage → alerts (which ask triage) → the checker (which alerts).
-  const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
+  const core = Layer.mergeAll(TeamServiceLive, MonitorService.layer, DeliveryGroupService.layer).pipe(Layer.provideMerge(PolicyService.layer.pipe(Layer.provideMerge(deps))))
   const hasKey = options.secretsEncryptionKey !== undefined
   const ai = !hasKey
     ? core
@@ -235,6 +238,18 @@ export const autoTestOptionsFromEnv = (env: Readonly<Record<string, string | und
     email: emailOptionsFromEnv(env),
   }
 }
+
+/** The strings in a JSON array; anything else is dropped. */
+const stringArray = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+
+/** A delivery group as the API shows it: email destinations as addresses. */
+const groupJson = (group: DeliveryGroup) => ({
+  id: group.id,
+  name: group.name,
+  emails: group.destinations.filter((d) => d.kind === "email").map((d) => d.address),
+  addToNewMonitors: group.addToNewMonitors,
+})
 
 /** Monitor fields shared by create and update, read from a JSON body. */
 const autoTestFields = (body: Record<string, unknown> | undefined) => ({
@@ -585,12 +600,60 @@ export const startServer = async (options: StartServerOptions): Promise<TestServ
           payload: history.map((n) => ({ id: n.id, kind: n.kind, recipient: n.recipient, status: n.status, sentAt: DateTime.formatIso(n.sentAt), ...(n.error === undefined ? {} : { error: n.error }) })),
         }
       }
-      if (alertsPath[2] === undefined && (method === "GET" || method === "PUT")) {
-        const channels = method === "GET"
-          ? yield* alerts.listRecipients(id, me.userId)
-          : yield* alerts.updateRecipients({ monitorId: id, emails: Array.isArray(body?.["emails"]) ? body["emails"].filter((e): e is string => typeof e === "string") : [] }, me.userId)
-        return { status: 200, payload: { emails: channels.map((c) => c.email) } }
+    }
+
+    // --- delivery groups (ADR-022) -------------------------------------------------
+    // Team-wide lists of where alerts go; monitors alert every group they use.
+
+    const teamGroupsPath = /^\/api\/teams\/([^/]+)\/delivery-groups$/.exec(url.pathname)
+    if (teamGroupsPath !== null) {
+      const teamId = teamGroupsPath[1] as string
+      const groups = yield* DeliveryGroupService
+      if (method === "GET") {
+        const views = yield* groups.list(teamId, me.userId)
+        return { status: 200, payload: views.map((view) => ({ ...groupJson(view.group), monitorIds: view.monitorIds })) }
       }
+      if (method === "POST") {
+        const created = yield* groups.create({
+          teamId,
+          name: typeof body?.["name"] === "string" ? body["name"] : "",
+          emails: stringArray(body?.["emails"]),
+          addToNewMonitors: body?.["addToNewMonitors"] === true,
+        }, me.userId)
+        return { status: 201, payload: { ...groupJson(created), monitorIds: [] } }
+      }
+    }
+
+    const groupPath = /^\/api\/delivery-groups\/([^/]+)(\/monitors)?$/.exec(url.pathname)
+    if (groupPath !== null) {
+      const groupId = groupPath[1] as string
+      const groups = yield* DeliveryGroupService
+      if (groupPath[2] === "/monitors" && method === "PUT") {
+        yield* groups.setGroupMonitors(groupId, stringArray(body?.["monitorIds"]), me.userId)
+        return { status: 200, payload: { monitorIds: stringArray(body?.["monitorIds"]) } }
+      }
+      if (groupPath[2] === undefined && method === "PATCH") {
+        const updated = yield* groups.update(groupId, {
+          ...(typeof body?.["name"] === "string" ? { name: body["name"] } : {}),
+          ...(Array.isArray(body?.["emails"]) ? { emails: stringArray(body["emails"]) } : {}),
+          ...(typeof body?.["addToNewMonitors"] === "boolean" ? { addToNewMonitors: body["addToNewMonitors"] } : {}),
+        }, me.userId)
+        return { status: 200, payload: groupJson(updated) }
+      }
+      if (groupPath[2] === undefined && method === "DELETE") {
+        yield* groups.delete(groupId, me.userId)
+        return { status: 204 }
+      }
+    }
+
+    const monitorGroupsPath = /^\/api\/monitors\/([^/]+)\/delivery-groups$/.exec(url.pathname)
+    if (monitorGroupsPath !== null && (method === "GET" || method === "PUT")) {
+      const monitorId = monitorGroupsPath[1] as string
+      const groups = yield* DeliveryGroupService
+      const used = method === "GET"
+        ? yield* groups.monitorGroups(monitorId, me.userId)
+        : yield* groups.setMonitorGroups(monitorId, stringArray(body?.["groupIds"]), me.userId)
+      return { status: 200, payload: { groupIds: used.map((g) => g.id) } }
     }
 
     // --- script history and AI triage (docs/auto-tests.md §6.4a) ----------------------

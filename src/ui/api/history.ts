@@ -4,7 +4,7 @@ import { ApiError, sendJson } from "./client.ts"
 import { toApiError } from "./queries.ts"
 
 // API client for an auto test's AI triage, script versions (Undo) and alert
-// recipients (docs/auto-tests.md §6.4a, M4).
+// history (docs/auto-tests.md §6.4a, M4). Recipients: deliveryGroups.ts.
 
 const enc = encodeURIComponent
 
@@ -62,12 +62,6 @@ export const undoScript = async (monitorId: string): Promise<void> => {
   await sendJson("POST", `/api/monitors/${enc(monitorId)}/script-versions/undo`, undefined, "Couldn't undo")
 }
 
-export const fetchRecipients = async (monitorId: string): Promise<ReadonlyArray<string>> =>
-  decode(Schema.Struct({ emails: Schema.Array(Schema.String) }))(await sendJson("GET", `/api/monitors/${enc(monitorId)}/alerts`, undefined, "Couldn't load alert recipients")).emails
-
-export const saveRecipients = async (monitorId: string, emails: ReadonlyArray<string>): Promise<ReadonlyArray<string>> =>
-  decode(Schema.Struct({ emails: Schema.Array(Schema.String) }))(await sendJson("PUT", `/api/monitors/${enc(monitorId)}/alerts`, { emails }, "Couldn't save alert recipients")).emails
-
 export const fetchAlertHistory = async (monitorId: string): Promise<ReadonlyArray<typeof AlertHistoryItemSchema.Type>> =>
   decode(Schema.Array(AlertHistoryItemSchema))(await sendJson("GET", `/api/monitors/${enc(monitorId)}/alerts/history`, undefined, "Couldn't load alert history"))
 
@@ -92,16 +86,5 @@ export class ScriptVersionsQuery extends Query.Service<ScriptVersionsQuery>()("S
 }) {
   static readonly layer = this.toLayer(({ monitorId }) =>
     Effect.tryPromise({ try: () => fetchScriptVersions(monitorId), catch: (cause) => toApiError(cause, "Couldn't load the script's history") })
-  )
-}
-
-export class AlertRecipientsQuery extends Query.Service<AlertRecipientsQuery>()("AlertRecipients", {
-  args: { monitorId: Schema.String },
-  success: Schema.Array(Schema.String),
-  error: ApiError,
-  staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(({ monitorId }) =>
-    Effect.tryPromise({ try: () => fetchRecipients(monitorId), catch: (cause) => toApiError(cause, "Couldn't load alert recipients") })
   )
 }

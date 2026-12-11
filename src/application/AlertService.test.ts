@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { DateTime, Effect, Layer, Schedule } from "effect"
-import { AlertChannel } from "../domain/AlertChannel.ts"
 import { AlertNotification } from "../domain/AlertNotification.ts"
 import { CheckResult } from "../domain/CheckResult.ts"
 import { makeMonitor } from "../domain/Monitor.ts"
 import { TeamMember } from "../domain/TeamMember.ts"
 import { EmailError } from "../domain/errors.ts"
-import { AlertChannelRepository } from "./AlertChannelRepository.ts"
+import { DeliveryGroupRepository } from "./DeliveryGroupRepository.ts"
+import { seedRecipients } from "../../test/test-layers/seedRecipients.ts"
 import { AlertNotificationRepository } from "./AlertNotificationRepository.ts"
 import { AlertService } from "./AlertService.ts"
 import { Clock } from "./Clock.ts"
@@ -22,7 +22,7 @@ const NO_DELAY_RETRY = Schedule.recurs(2)
 const makeFullLayer = (emailFake: ReturnType<typeof makeFakeEmailService>) => {
   const Base = Layer.mergeAll(
     MonitorRepository.layerInMemory,
-    AlertChannelRepository.layerInMemory,
+    DeliveryGroupRepository.layerInMemory,
     AlertNotificationRepository.layerInMemory,
     TeamMemberRepository.layerInMemory,
     emailFake.layer,
@@ -56,21 +56,7 @@ const seedMonitor = (id: string, overrides: Record<string, unknown> = {}) =>
     return monitor
   })
 
-const seedChannels = (monitorId: string, emails: ReadonlyArray<string>) =>
-  Effect.gen(function*() {
-    const repo = yield* AlertChannelRepository
-    yield* repo.replaceAll(
-      monitorId,
-      emails.map((email, i) =>
-        new AlertChannel({
-          id: `channel-${i + 1}`,
-          monitorId,
-          email,
-          createdAt: at("2026-02-01T00:00:00Z"),
-        })
-      ),
-    )
-  })
+const seedChannels = (monitorId: string, emails: ReadonlyArray<string>) => seedRecipients(monitorId, emails)
 
 const seedNotification = (
   id: string,
@@ -119,120 +105,6 @@ const successResult = (monitorId: string, checkedAt: string) =>
     statusCode: 200,
     latencyMs: 40,
   })
-
-describe("AlertService.updateRecipients", () => {
-  it("persists deduplicated recipients for a member of the monitor's team", async () => {
-    const Fake = makeFakeEmailService()
-    const FullLayer = makeFullLayer(Fake)
-    const channels = await Effect.runPromise(
-      Effect.gen(function*() {
-        yield* seedMonitor("m-1")
-        yield* seedMembership("team-1", "u-1", "member")
-        const svc = yield* AlertService
-        yield* svc.updateRecipients(
-          { monitorId: "m-1", emails: ["ops@example.com", "oncall@example.com", "OPS@example.com"] },
-          "u-1",
-        )
-        const repo = yield* AlertChannelRepository
-        return yield* repo.listByMonitorId("m-1")
-      }).pipe(Effect.provide(FullLayer)),
-    )
-    expect(channels.map((c) => c.email).sort()).toEqual(["oncall@example.com", "ops@example.com"])
-  })
-
-  it("returns ValidationError when more than 5 recipients", async () => {
-    const Fake = makeFakeEmailService()
-    const FullLayer = makeFullLayer(Fake)
-    let caught: string | null = null
-    await Effect.runPromise(
-      Effect.gen(function*() {
-        yield* seedMonitor("m-1")
-        yield* seedMembership("team-1", "u-1", "member")
-        const svc = yield* AlertService
-        return yield* svc.updateRecipients(
-          {
-            monitorId: "m-1",
-            emails: ["a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com", "f@example.com"],
-          },
-          "u-1",
-        )
-      }).pipe(
-        Effect.provide(FullLayer),
-        Effect.catchTag("ValidationError", (e) => {
-          caught = e._tag
-          return Effect.succeed(undefined as never)
-        }),
-        Effect.catch(() => Effect.succeed(undefined as never)),
-      ),
-    )
-    expect(caught).toBe("ValidationError")
-  })
-
-  it("returns NotAuthorized when a viewer tries to modify alerts", async () => {
-    const Fake = makeFakeEmailService()
-    const FullLayer = makeFullLayer(Fake)
-    let caught: string | null = null
-    await Effect.runPromise(
-      Effect.gen(function*() {
-        yield* seedMonitor("m-1")
-        yield* seedMembership("team-1", "u-viewer", "viewer")
-        const svc = yield* AlertService
-        return yield* svc.updateRecipients({ monitorId: "m-1", emails: ["ops@example.com"] }, "u-viewer")
-      }).pipe(
-        Effect.provide(FullLayer),
-        Effect.catchTag("NotAuthorized", (e) => {
-          caught = e._tag
-          return Effect.succeed(undefined as never)
-        }),
-        Effect.catch(() => Effect.succeed(undefined as never)),
-      ),
-    )
-    expect(caught).toBe("NotAuthorized")
-  })
-
-  it("returns NotAuthorized for a cross-team attempt", async () => {
-    const Fake = makeFakeEmailService()
-    const FullLayer = makeFullLayer(Fake)
-    let caught: string | null = null
-    await Effect.runPromise(
-      Effect.gen(function*() {
-        yield* seedMonitor("m-1")
-        yield* seedMembership("team-2", "u-other", "member")
-        const svc = yield* AlertService
-        return yield* svc.updateRecipients({ monitorId: "m-1", emails: ["ops@example.com"] }, "u-other")
-      }).pipe(
-        Effect.provide(FullLayer),
-        Effect.catchTag("NotAuthorized", (e) => {
-          caught = e._tag
-          return Effect.succeed(undefined as never)
-        }),
-        Effect.catch(() => Effect.succeed(undefined as never)),
-      ),
-    )
-    expect(caught).toBe("NotAuthorized")
-  })
-
-  it("returns NotFound when the monitor does not exist", async () => {
-    const Fake = makeFakeEmailService()
-    const FullLayer = makeFullLayer(Fake)
-    let caught: string | null = null
-    await Effect.runPromise(
-      Effect.gen(function*() {
-        yield* seedMembership("team-1", "u-1", "member")
-        const svc = yield* AlertService
-        return yield* svc.updateRecipients({ monitorId: "missing", emails: ["ops@example.com"] }, "u-1")
-      }).pipe(
-        Effect.provide(FullLayer),
-        Effect.catchTag("NotFound", (e) => {
-          caught = e._tag
-          return Effect.succeed(undefined as never)
-        }),
-        Effect.catch(() => Effect.succeed(undefined as never)),
-      ),
-    )
-    expect(caught).toBe("NotFound")
-  })
-})
 
 describe("AlertService.evaluate — decision", () => {
   it("sends a down email to all recipients on the 2nd consecutive failure", async () => {

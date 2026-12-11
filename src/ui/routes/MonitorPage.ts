@@ -609,6 +609,7 @@ export const MonitorPageNoDeps = Html.component({
       AlertSettings(h, {
         props: {
           monitorId: monitor.id,
+          teamId: monitor.teamId,
           autoTestSettings: autoTest ? { browser: "chromium" as const, device: "desktop" as const, ...monitor.autoTestSettings } : null,
         },
       }),

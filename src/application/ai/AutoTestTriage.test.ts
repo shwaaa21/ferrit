@@ -3,8 +3,8 @@ import { DateTime, Effect, Exit, Layer, Option, Redacted } from "effect"
 import { TeamMember } from "../../domain/TeamMember.ts"
 import { CheckResult } from "../../domain/CheckResult.ts"
 import { Monitor } from "../../domain/Monitor.ts"
-import { AlertChannel } from "../../domain/AlertChannel.ts"
-import { AlertChannelRepository } from "../AlertChannelRepository.ts"
+import { DeliveryGroupRepository } from "../DeliveryGroupRepository.ts"
+import { seedRecipients } from "../../../test/test-layers/seedRecipients.ts"
 import { AlertNotificationRepository } from "../AlertNotificationRepository.ts"
 import { AlertService } from "../AlertService.ts"
 import { AutoTestRunRepository } from "../autotest/AutoTestRunRepository.ts"
@@ -49,7 +49,7 @@ const setup = (
   const base = Layer.mergeAll(
     TeamMemberRepository.layerInMemory, AiSettingsStore.layerInMemory, SecretStore.layerInMemory, MonitorRepository.layerInMemory,
     CheckRepository.layerInMemory, AutoTestRunRepository.layerInMemory, ScriptVersionRepository.layerInMemory, TriageRepository.layerInMemory,
-    AlertChannelRepository.layerInMemory, AlertNotificationRepository.layerInMemory,
+    DeliveryGroupRepository.layerInMemory, AlertNotificationRepository.layerInMemory,
     Clock.layerFixed("2026-12-11T10:00:00Z"), IdGenerator.layerDeterministic,
     ModelProviders.layer({ anthropic: makeFakeAdapter(model).adapter }), runner.layer, email.layer,
   )
@@ -77,13 +77,13 @@ const setup = (
         yield* checks.insert(new CheckResult({ id, monitorId: monitor.id, checkedAt: at(minute), success: false, latencyMs: 2000, errorMessage: "Failed at line 2" }))
         yield* runs.save(id, monitor.id, failedResult(2, 'couldn\'t find the button "Add to bag" on the page.'))
       }
-      yield* (yield* AlertChannelRepository).replaceAll(monitor.id, [new AlertChannel({ id: "ch1", monitorId: monitor.id, email: "team@example.com", createdAt: now })])
+      yield* seedRecipients(monitor.id, ["team@example.com"], monitor.teamId)
       // The checker records the monitor as down after the first failure.
       const stored = Option.getOrThrow(yield* (yield* MonitorRepository).findById(monitor.id))
       return { monitor: stored, failure: new CheckResult({ id: "fail-2", monitorId: monitor.id, checkedAt: at(10), success: false, latencyMs: 2000, errorMessage: "Failed at line 2" }) }
     })
 
-  const run = <A, E>(program: Effect.Effect<A, E, AutoTestTriage | AlertService | MonitorRepository | ScriptVersionRepository | TriageRepository | MonitorService | TeamMemberRepository | TeamAiService | CheckRepository | AutoTestRunRepository | AlertChannelRepository>) =>
+  const run = <A, E>(program: Effect.Effect<A, E, AutoTestTriage | AlertService | MonitorRepository | ScriptVersionRepository | TriageRepository | MonitorService | TeamMemberRepository | TeamAiService | CheckRepository | AutoTestRunRepository | DeliveryGroupRepository>) =>
     Effect.runPromiseExit(Effect.scoped(program.pipe(Effect.provide(layer))))
   return { run, seed, requests: fake.requests, runner, email }
 }
